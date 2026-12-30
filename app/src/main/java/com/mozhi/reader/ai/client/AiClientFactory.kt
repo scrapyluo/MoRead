@@ -310,7 +310,7 @@ class AiClientFactory @Inject constructor(
     }
 
     private fun ModelRole.requiredType(): AiModelType = when (this) {
-        ModelRole.CHAT, ModelRole.TRANSLATION, ModelRole.CHEAP, ModelRole.SUGGESTION, ModelRole.PROACTIVE_ANNOTATION -> AiModelType.CHAT
+        ModelRole.CHAT, ModelRole.TRANSLATION, ModelRole.CHEAP, ModelRole.COMPANION_TOOLS, ModelRole.SUGGESTION, ModelRole.PROACTIVE_ANNOTATION -> AiModelType.CHAT
         ModelRole.EMBEDDING -> AiModelType.EMBEDDING
         ModelRole.RERANK -> AiModelType.RERANK
         ModelRole.TTS -> AiModelType.TTS
@@ -321,6 +321,7 @@ class AiClientFactory @Inject constructor(
         ModelRole.CHAT -> "对话模型"
         ModelRole.TRANSLATION -> "阅读翻译模型（或主对话模型）"
         ModelRole.CHEAP -> "廉价批量模型"
+        ModelRole.COMPANION_TOOLS -> "伴读工具模型"
         ModelRole.SUGGESTION -> "建议回复模型"
         ModelRole.PROACTIVE_ANNOTATION -> "主动段评模型（或批量任务 cheap 模型）"
         ModelRole.EMBEDDING -> "Embedding 模型"

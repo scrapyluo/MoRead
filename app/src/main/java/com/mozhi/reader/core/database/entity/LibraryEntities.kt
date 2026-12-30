@@ -46,6 +46,8 @@ enum class ModelRole {
     /** 阅读翻译独立分配；未分配时使用 CHAT 的模型，不附加聊天预设。 */
     TRANSLATION,
     CHEAP,
+    /** 伴读提问中的工具/检索轮；未分配时不启用，保持现有单模型流程（不回退到 CHEAP/CHAT）。 */
+    COMPANION_TOOLS,
     /** 伴读输入区的 AI 建议回复；未分配时回落 CHEAP → CHAT。 */
     SUGGESTION,
     /** 随读主动段评；未分配时使用 CHEAP。 */

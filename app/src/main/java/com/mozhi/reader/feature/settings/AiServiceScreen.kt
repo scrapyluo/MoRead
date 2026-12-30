@@ -130,7 +130,7 @@ internal fun ModelAssignmentCard(providers: List<AiProviderEntity>, models: List
     assignments: Map<ModelRole, Long?>, onSelect: (ModelRole, Long?) -> Unit) {
     val providersById = providers.associateBy { it.id }
     val groups = listOf(
-        "阅读与伴读" to listOf(ModelRole.CHAT, ModelRole.TRANSLATION, ModelRole.CHEAP, ModelRole.PROACTIVE_ANNOTATION, ModelRole.SUGGESTION),
+        "阅读与伴读" to listOf(ModelRole.CHAT, ModelRole.TRANSLATION, ModelRole.CHEAP, ModelRole.COMPANION_TOOLS, ModelRole.PROACTIVE_ANNOTATION, ModelRole.SUGGESTION),
         "检索与媒体" to listOf(ModelRole.EMBEDDING, ModelRole.RERANK, ModelRole.TTS, ModelRole.IMAGE)
     )
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -189,6 +189,7 @@ internal fun ModelAssignmentRow(role: ModelRole, models: List<AiModelEntity>, pr
 private fun ModelRole.unassignedLabel(): String = when (this) {
     ModelRole.TRANSLATION -> "跟随主对话模型"
     ModelRole.PROACTIVE_ANNOTATION -> "跟随批量任务（cheap）"
+    ModelRole.COMPANION_TOOLS -> "未分配 · 使用现有单模型流程"
     ModelRole.SUGGESTION -> "跟随默认模型"
     ModelRole.RERANK -> "使用本地排序"
     else -> "选择模型"
@@ -198,6 +199,7 @@ private fun ModelRole.icon(): ImageVector = when (this) {
     ModelRole.TRANSLATION -> Icons.Outlined.Translate
     ModelRole.CHAT -> Icons.Outlined.ChatBubbleOutline
     ModelRole.CHEAP -> Icons.Outlined.Bolt
+    ModelRole.COMPANION_TOOLS -> Icons.Outlined.Build
     ModelRole.PROACTIVE_ANNOTATION -> Icons.Outlined.EditNote
     ModelRole.SUGGESTION -> Icons.Outlined.Lightbulb
     ModelRole.EMBEDDING -> Icons.Outlined.DataArray
@@ -284,6 +286,7 @@ internal fun ModelRole.label(): String = when (this) {
     ModelRole.TRANSLATION -> "阅读翻译"
     ModelRole.CHAT -> "主对话"
     ModelRole.CHEAP -> "批量任务"
+    ModelRole.COMPANION_TOOLS -> "伴读工具"
     ModelRole.SUGGESTION -> "建议回复"
     ModelRole.PROACTIVE_ANNOTATION -> "主动段评"
     ModelRole.EMBEDDING -> "Embedding"
@@ -296,6 +299,7 @@ private fun ModelRole.purpose(): String = when (this) {
     ModelRole.TRANSLATION -> "中英对照与选文翻译；未分配时使用主对话模型"
     ModelRole.CHAT -> "角色对话与问答"
     ModelRole.CHEAP -> "摘要、索引等后台任务"
+    ModelRole.COMPANION_TOOLS -> "伴读提问中决定并调用工具/检索；未分配时与现在一样，由主对话模型决定是否调用工具"
     ModelRole.SUGGESTION -> "输入框上方的快捷回复，不选就用批量任务模型"
     ModelRole.PROACTIVE_ANNOTATION -> "自动随读批注，未分配时使用 cheap"
     ModelRole.EMBEDDING -> "全文与想法检索"
@@ -305,7 +309,7 @@ private fun ModelRole.purpose(): String = when (this) {
 }
 
 private fun ModelRole.requiredModelType(): AiModelType = when (this) {
-    ModelRole.CHAT, ModelRole.TRANSLATION, ModelRole.CHEAP, ModelRole.SUGGESTION, ModelRole.PROACTIVE_ANNOTATION -> AiModelType.CHAT
+    ModelRole.CHAT, ModelRole.TRANSLATION, ModelRole.CHEAP, ModelRole.COMPANION_TOOLS, ModelRole.SUGGESTION, ModelRole.PROACTIVE_ANNOTATION -> AiModelType.CHAT
     ModelRole.EMBEDDING -> AiModelType.EMBEDDING
     ModelRole.RERANK -> AiModelType.RERANK
     ModelRole.TTS -> AiModelType.TTS
