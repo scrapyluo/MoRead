@@ -877,4 +877,15 @@
     <string name="import_mobi_too_large">MOBI / AZW3 文件超过 256 MiB，无法导入</string>
     <string name="import_mobi_text_too_large">解压后的电子书正文超过 64 MiB，无法导入</string>
     <string name="import_mobi_failed">电子书转换或解析失败，请检查 MOBI / AZW3 文件</string>
+    <string name="settings_cost_section">成本控制</string>
+    <string name="settings_cost_footer">预算只限制工具轮次和输入上下文，不会限制最终回答长度；若回答被截断，请在模型设置中调高最大生成长度（建议 2048–4096）。</string>
+    <string name="settings_cost_max_rounds">单次提问最多轮数</string>
+    <string name="settings_cost_rounds_value">%1$d 轮</string>
+    <string name="settings_cost_rounds_hint">包含最终回答轮；最后一轮不提供工具，模型会基于已有资料作答。</string>
+    <string name="settings_cost_token_budget">单次提问 Token 预算</string>
+    <string name="settings_cost_budget_unlimited">不限</string>
+    <string name="settings_cost_budget_value">%1$d 万</string>
+    <string name="settings_cost_budget_hint">累计输入+输出 token 达到预算后停止继续调用工具，不影响最终回答的输出长度。</string>
+    <string name="settings_cost_fold_title">折叠较早提问的工具结果</string>
+    <string name="settings_cost_fold_summary">保留当前和上一次提问的完整工具结果，更早的替换为一行摘要；只影响发给模型的历史，数据库和界面不变。</string>
 </resources>

@@ -5,6 +5,7 @@ import com.mozhi.reader.core.database.entity.BookEntity
 import com.mozhi.reader.core.library.BookTextException
 import com.mozhi.reader.core.retrieval.BookGrep
 import com.mozhi.reader.core.retrieval.BookSourceRegistry
+import com.mozhi.reader.core.retrieval.GrepCursor
 import com.mozhi.reader.core.retrieval.GrepLimits
 import com.mozhi.reader.core.retrieval.GrepOptions
 import com.mozhi.reader.core.retrieval.GrepSource
@@ -34,6 +35,8 @@ internal class GrepBookTool(
             "完整扫描计数不受 max_samples 限制；partial 只提供下界，只有 complete 且 count=0 才表示该字面串未出现。" +
             "零命中不证明事件不存在，字面次数不等于人物出场/事件数量。source_ref 配合原始 matched_text 可用于 add_annotation。" +
             "可用 from_chapter/to_chapter 限定章节；计数只针对返回的实际范围，不能当作全书次数。" +
+            "翻页只使用最近一次成功结果返回的 next_cursor（原样回传，不要带空白/换行，不要把 source_ref 当 cursor）；" +
+            "新查询/新问题不要传 cursor，也不要复用历史结果里的 next_cursor；cursor 可选，不翻页时请省略而不是传空字符串。" +
             "游标固定内容版本和范围；继续时保留 pattern/normalize/context_chars，章节参数保留原值或省略，范围增长不扩大旧查询，缩小或内容变化则失效。",
         parameters = buildJsonObject {
             put("type", "object")
@@ -48,7 +51,7 @@ internal class GrepBookTool(
                 putJsonObject("max_samples") { put("type", "integer"); put("description", "单页样本上限，默认 20，1-50；另有输出体积上限，不限制总计数") }
                 putJsonObject("from_chapter") { put("type", "integer"); put("description", "起始章节号（从 1 开始），默认第 1 章") }
                 putJsonObject("to_chapter") { put("type", "integer"); put("description", "结束章节号（包含），默认可读末章；只查某一章时两端填写同一章号") }
-                putJsonObject("cursor") { put("type", "string"); put("description", "上页返回的 next_cursor；过期/进程重启后请重新查询") }
+                putJsonObject("cursor") { put("type", "string"); put("description", "可选；仅用于延续最近一次成功查询的下一页，原样回传其 next_cursor。新查询/新问题请省略（不要传空字符串，不要复用历史或其它结果里的 next_cursor）") }
             }
             putJsonArray("required") { add("pattern") }
         }
@@ -79,35 +82,47 @@ internal class GrepBookTool(
         }
         if (args.containsKey("normalize") && (primitive("normalize")?.booleanOrNull == null || primitive("normalize")?.isString == true) ||
             args.containsKey("context_chars") && (primitive("context_chars")?.intOrNull == null || primitive("context_chars")?.isString == true) ||
-            args.containsKey("max_samples") && (primitive("max_samples")?.intOrNull == null || primitive("max_samples")?.isString == true) ||
-            args.containsKey("cursor") && primitive("cursor")?.isString != true) {
+            args.containsKey("max_samples") && (primitive("max_samples")?.intOrNull == null || primitive("max_samples")?.isString == true)) {
             return errorResult("INVALID_ARGUMENT", "normalize/context_chars/max_samples/cursor 类型无效")
+        }
+        val cursorElement = args["cursor"]
+        val cursor = when {
+            cursorElement == null || cursorElement is JsonNull -> null
+            cursorElement is JsonPrimitive && cursorElement.isString ->
+                cursorElement.content.trim().takeIf { it.isNotEmpty() }
+            else -> return errorResult("INVALID_ARGUMENT", "normalize/context_chars/max_samples/cursor 类型无效")
         }
         val normalize = primitive("normalize")?.booleanOrNull ?: true
         val contextChars = (primitive("context_chars")?.intOrNull ?: 80).coerceIn(0, 300)
         val maxSamples = (primitive("max_samples")?.intOrNull ?: 20).coerceIn(1, 50)
         val bounds = try { parseChapterSearchBounds(args) }
             catch (error: IllegalArgumentException) { return errorResult("INVALID_ARGUMENT", error.message.orEmpty()) }
-        val cursor = primitive("cursor")?.content
-        val page = cursor?.let { registry.page(it) }
-        if (cursor != null && page == null) return errorResult("CURSOR_INVALID", "游标无效或已过期，请重新查询")
-        if (page != null && (page.bookId != bookId || page.pattern != pattern || page.normalize != normalize || page.contextChars != contextChars)) {
-            return errorResult("CURSOR_INVALID", "游标不属于当前书籍或匹配配置，请重新查询")
+        val page = cursor?.let { GrepCursor.decode(it) }
+        if (cursor != null && page == null) {
+            return errorResult("CURSOR_INVALID", "游标无效或已过期；不要复用历史游标。请去掉 cursor 重新查询；翻页只传最近一次成功结果的 next_cursor。")
+        }
+        val patternDigest = GrepCursor.patternHash(pattern)
+        if (page != null && (page.bookId != bookId || page.patternHash != patternDigest || page.normalize != normalize || page.contextChars != contextChars)) {
+            return errorResult("CURSOR_INVALID", "游标不属于当前书籍或匹配配置；请去掉 cursor，用相同 pattern 重新查询。")
         }
         if (page != null && (bounds.fromChapter?.let { it != page.firstChapterIndex + 1 } == true ||
                 bounds.toChapter?.let { it != page.scope.maxChapterIndex + 1 && it != page.requestedToChapter } == true)) {
-            return errorResult("CURSOR_INVALID", "游标绑定的章节范围不能更改，请重新查询")
+            return errorResult("CURSOR_INVALID", "游标绑定的章节范围不能更改；请去掉 cursor 重新查询，或保持原章节参数。")
         }
         val book = getBook() ?: return errorResult("SOURCE_MISSING", "未找到当前书籍")
         if (book.removedAt > 0L) return errorResult("SOURCE_MISSING", "本书正文已移除，当前仅保留个人记录")
         if (book.totalChapters <= 0) return errorResult("SOURCE_MISSING", "当前书籍尚无规范章节正文")
+        if (page != null && page.scope.maxChapterIndex !in 0 until book.totalChapters) {
+            return errorResult("CURSOR_INVALID", "游标内容无效；请去掉 cursor 重新查询。")
+        }
         val allowed = readingScope.intersect(currentScope())
         if (page != null && !allowed.contains(page.scope)) {
-            return errorResult("CURSOR_INVALID", "当前允许范围已缩小，原游标不能继续使用，请重新查询")
+            return errorResult("CURSOR_INVALID", "当前允许范围已缩小，原游标不能继续使用；请去掉 cursor 重新查询。")
         }
         val revision = getRevision()
-        if (page != null && page.revision != revision) {
-            return errorResult("CURSOR_INVALID", "书籍正文版本发生变化，请重新查询")
+        val revisionDigest = GrepCursor.revisionHash(revision)
+        if (page != null && page.revisionHash != revisionDigest) {
+            return errorResult("CURSOR_INVALID", "书籍正文版本发生变化；请去掉 cursor 重新查询。")
         }
         val range = if (page != null) ChapterSearchRange(page.firstChapterIndex, page.scope) else try {
             bounds.resolve(book.totalChapters, allowed)
@@ -142,15 +157,24 @@ internal class GrepBookTool(
         if (getRevision() != revision) {
             return errorResult(if (page == null) "CONTENT_CHANGED" else "CURSOR_INVALID", "扫描期间正文变化，请重新查询")
         }
-        if (page != null && page.coverageSignature != result.coverageSignature) {
-            return errorResult("CURSOR_INVALID", "章节可读性或扫描覆盖已变化，请重新查询以免漏项或重复")
+        val coverageDigest = GrepCursor.coverageSignatureHash(result.coverageSignature)
+        if (page != null && page.coverageSignatureHash != coverageDigest) {
+            return errorResult("CURSOR_INVALID", "章节可读性或扫描覆盖已变化，请重新查询以免漏项或重复。")
         }
         if (!currentScope().contains(snapshot)) {
             return errorResult(if (page == null) "SCOPE_CHANGED" else "CURSOR_INVALID", "允许范围已缩小，请重新查询")
         }
-        val nextCursor = result.nextSkip?.let { skip -> registry.issueCursor(BookSourceRegistry.Page(
-            bookId, revision, snapshot, pattern, normalize, contextChars, skip, result.coverageSignature,
-            firstChapterIndex = first, requestedToChapter = if (page != null) page.requestedToChapter else bounds.toChapter
+        val nextCursor = result.nextSkip?.let { skip -> GrepCursor.encode(GrepCursor.Page(
+            bookId = bookId,
+            revisionHash = revisionDigest,
+            scope = snapshot,
+            patternHash = patternDigest,
+            normalize = normalize,
+            contextChars = contextChars,
+            skip = skip,
+            coverageSignatureHash = coverageDigest,
+            firstChapterIndex = first,
+            requestedToChapter = if (page != null) page.requestedToChapter else bounds.toChapter
         )) }
         return ToolResult.Success(buildJsonObject {
             put("status", if (result.countIsExact) "complete" else "partial")
@@ -189,9 +213,10 @@ internal class GrepBookTool(
     }
 
     private fun errorResult(code: String, message: String, cause: Throwable? = null): ToolResult.Failure = ToolResult.Failure(code, buildJsonObject {
-        put("status", "error"); put("scope", JsonNull); put("count", JsonNull)
-        putJsonArray("by_chapter") {}; put("by_chapter_truncated", false)
-        put("samples_truncated", false); put("next_cursor", JsonNull); putJsonArray("samples") {}
-        putJsonObject("error") { put("code", code); put("message", message) }
+        put("status", "error"); put("count", JsonNull); putJsonArray("samples") {}
+        putJsonObject("error") {
+            put("code", code); put("message", message)
+            if (code == "CURSOR_INVALID") put("retry_without_cursor", true)
+        }
     }.toString(), cause)
 }

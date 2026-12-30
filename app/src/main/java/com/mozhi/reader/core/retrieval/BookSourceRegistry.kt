@@ -3,21 +3,8 @@ package com.mozhi.reader.core.retrieval
 import com.mozhi.reader.core.library.QuoteLocation
 import java.util.UUID
 
-/** Opaque, app-issued handles. Bounded to this process; eviction/restart explicitly invalidates them. */
-class BookSourceRegistry(private val maxCursors: Int = 64, private val maxSources: Int = 2048) {
-    data class Page(
-        val bookId: Long,
-        val revision: String,
-        val scope: ReadingScope,
-        val pattern: String,
-        val normalize: Boolean,
-        val contextChars: Int,
-        val skip: Int,
-        val coverageSignature: String,
-        val firstChapterIndex: Int = 0,
-        val requestedToChapter: Int? = null
-    )
-
+/** Opaque, app-issued source handles. Bounded to this process; eviction/restart explicitly invalidates them. */
+class BookSourceRegistry(private val maxSources: Int = 2048) {
     data class Source(
         val bookId: Long,
         val revision: String,
@@ -28,17 +15,7 @@ class BookSourceRegistry(private val maxCursors: Int = 64, private val maxSource
         val quote: String
     )
 
-    private val cursors = LinkedHashMap<String, Page>()
     private val sources = LinkedHashMap<String, Source>()
-
-    @Synchronized fun issueCursor(page: Page): String {
-        val key = "g1." + UUID.randomUUID()
-        cursors[key] = page
-        while (cursors.size > maxCursors.coerceAtLeast(1)) cursors.remove(cursors.keys.first())
-        return key
-    }
-
-    @Synchronized fun page(cursor: String): Page? = cursors[cursor]
 
     @Synchronized fun issueSource(source: Source): String {
         val key = "s1." + UUID.randomUUID()

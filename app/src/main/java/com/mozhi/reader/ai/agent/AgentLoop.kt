@@ -18,12 +18,19 @@ import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.library.AttachmentStore
 import com.mozhi.reader.core.library.MessageAttachment
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 
 /** What the UI sees while the agent works. */
 sealed interface AgentEvent {
@@ -98,8 +105,12 @@ class AgentLoop @Inject constructor(
         systemPrompt: String? = null,
         modelRole: ModelRole = ModelRole.CHAT,
         maxRounds: Int = MAX_ROUNDS,
+        tokenBudget: Int = 0,
+        foldOldToolResults: Boolean = true,
         validateContext: suspend () -> Unit = {}
-    ): Flow<AgentEvent> = runWith(conversationId, tools, systemPrompt, maxRounds, validateContext) {
+    ): Flow<AgentEvent> = runWith(
+        conversationId, tools, systemPrompt, maxRounds, tokenBudget, foldOldToolResults, validateContext
+    ) {
         val resolved = clientFactory.get().forRole(modelRole)
         Streamer { messages, specs ->
             resolved.client.chatStream(messages, specs, resolved.options)
@@ -163,7 +174,7 @@ class AgentLoop @Inject constructor(
 
             if (text.isNotBlank()) producedText = true
             working.add(ChatMessage(ChatRole.ASSISTANT, text.toString(), toolCalls = requested))
-            executeTools(requested, byName).forEachIndexed { index, result ->
+            executeTools(requested, byName, ConcurrentHashMap.newKeySet()).forEachIndexed { index, result ->
                 working.add(ChatMessage(ChatRole.TOOL, result.content, toolCallId = requested[index].id))
             }
 
@@ -179,6 +190,8 @@ class AgentLoop @Inject constructor(
         tools: List<AgentTool>,
         systemPrompt: String? = null,
         maxRounds: Int = MAX_ROUNDS,
+        tokenBudget: Int = 0,
+        foldOldToolResults: Boolean = true,
         validateContext: suspend () -> Unit = {},
         resolve: suspend () -> Streamer
     ): Flow<AgentEvent> = flow {
@@ -214,7 +227,9 @@ class AgentLoop @Inject constructor(
             ?.let { listOf(ChatMessage(ChatRole.SYSTEM, it)) }
             .orEmpty()
         val rest = pairToolResults(persisted)
-        val history = (system + summary + rest.drop(windowStart(rest))).toMutableList()
+        val windowed = rest.drop(windowStart(rest))
+        val requestHistory = if (foldOldToolResults) foldEarlierToolResults(windowed) else windowed
+        val history = (system + summary + requestHistory).toMutableList()
         if (history.none { it.role == ChatRole.USER }) throw AiClientException.Empty()
         val streamer = resolve()
         val specs = tools.map { it.spec }
@@ -222,9 +237,15 @@ class AgentLoop @Inject constructor(
         var producedText = false
 
         val roundLimit = maxRounds.coerceIn(1, MAX_ROUNDS)
+        var cumulativeTokens = 0L
+        val failedCalls = ConcurrentHashMap.newKeySet<String>()
         repeat(roundLimit) { round ->
             // Multi-book conversations must recheck frozen consent before sending ANY history.
             validateContext()
+            val budgetReached = tokenBudget > 0 && round > 0 && cumulativeTokens >= tokenBudget.toLong()
+            val lastRound = round == roundLimit - 1
+            // 最后一轮或达到预算时不再提供工具：让模型基于已收集的资料直接作答，而不是继续检索。
+            val toolsForRound = if (budgetReached || lastRound) emptyList() else specs
             val roundId = UUID.randomUUID().toString()
             emit(AgentEvent.RoundStarted(roundId))
             val text = StringBuilder()
@@ -232,7 +253,7 @@ class AgentLoop @Inject constructor(
             val reasoning = StringBuilder()
             val usage = ChatUsageAccumulator()
             var requested: List<ToolCall> = emptyList()
-            streamer.stream(history, specs).collect { delta ->
+            streamer.stream(history, toolsForRound).collect { delta ->
                 when (delta) {
                     is ChatDelta.Text -> {
                         text.append(delta.text)
@@ -246,6 +267,7 @@ class AgentLoop @Inject constructor(
                     is ChatDelta.Usage -> usage.accept(delta)
                 }
             }
+            cumulativeTokens += roundTokenUsage(usage, history, toolsForRound)
 
             validateContext()
 
@@ -267,6 +289,25 @@ class AgentLoop @Inject constructor(
                 return@flow
             }
 
+            if (budgetReached || lastRound) {
+                // 无工具轮次仍要求调用工具（少数模型可能如此）：不执行，提示并结束，避免留下无结果的调用。
+                val notice = if (budgetReached) "（已达到本次提问的 token 预算，已基于现有资料作答）"
+                    else "（已达到单轮工具调用上限，回复基于目前掌握的信息）"
+                val reply = buildString {
+                    if (text.isNotBlank()) append(text).append("\n\n")
+                    append(notice)
+                }
+                persistAssistant(
+                    conversationId = conversationId,
+                    content = reply,
+                    toolCalls = emptyList(),
+                    reasoning = reasoning.toString(),
+                    clientRoundId = roundId,
+                    usage = usage
+                )?.let { message -> emit(AgentEvent.RoundCommitted(message)) }
+                return@flow
+            }
+
             if (text.isNotBlank()) producedText = true
             val committedMessage = persistAssistant(
                 conversationId = conversationId,
@@ -282,7 +323,7 @@ class AgentLoop @Inject constructor(
             history.add(ChatMessage(ChatRole.ASSISTANT, text.toString(), toolCalls = requested))
 
             // 互不依赖的只读调用并发执行；落库与写回历史仍按模型给出的调用顺序。
-            val results = executeTools(requested, byName)
+            val results = executeTools(requested, byName, failedCalls)
             requested.forEachIndexed { index, call ->
                 val result = results[index]
                 val toolCompletedAt = System.currentTimeMillis()
@@ -298,26 +339,17 @@ class AgentLoop @Inject constructor(
                 chatDao.touchConversation(conversationId, toolCompletedAt)
                 history.add(ChatMessage(ChatRole.TOOL, result.content, toolCallId = call.id))
             }
-
-            if (round == roundLimit - 1) {
-                val notice = "（已达到单轮工具调用上限，回复基于目前掌握的信息）"
-                val noticeRoundId = UUID.randomUUID().toString()
-                emit(AgentEvent.RoundStarted(noticeRoundId))
-                emit(AgentEvent.Text(notice))
-                persistAssistant(conversationId, notice, emptyList(), clientRoundId = noticeRoundId)?.let { message ->
-                    emit(AgentEvent.RoundCommitted(message))
-                }
-            }
         }
     }
 
     private suspend fun FlowCollector<AgentEvent>.executeTools(
         calls: List<ToolCall>,
-        byName: Map<String, AgentTool>
+        byName: Map<String, AgentTool>,
+        failedCalls: MutableSet<String>
     ): List<ToolResult> = toolRunner.run(
         calls = calls,
         concurrencySafe = { call -> byName[call.name]?.concurrencySafe == true },
-        execute = { call -> toolExecutor.execute(call, byName[call.name]) }
+        execute = { call -> executeToolWithLocalRetry(call, byName[call.name], failedCalls) }
     ) { progress ->
         val call = calls[progress.index]
         val displayName = byName[call.name]?.displayName ?: "调用 ${call.name}"
@@ -340,6 +372,115 @@ class AgentLoop @Inject constructor(
             }
         }
     }
+
+    /**
+     * 本地消化可重试的工具失败，不额外请求模型；重试耗尽后把提示交给模型决定下一步。
+     * 同一轮里完全相同的失败调用不再重复执行。
+     */
+    private suspend fun executeToolWithLocalRetry(
+        call: ToolCall,
+        tool: AgentTool?,
+        failedCalls: MutableSet<String>
+    ): ToolResult {
+        val signature = call.name + "\u0000" + call.arguments
+        if (signature in failedCalls) {
+            return ToolResult.Failure(
+                "DUPLICATE_FAILED_CALL",
+                "相同调用本轮已失败，未再次执行；请不要原样重试，换参数或基于已有信息回答。"
+            )
+        }
+        var attempts = 0
+        var result = toolExecutor.execute(call, tool)
+        while (result is ToolResult.Failure && result.code in RETRYABLE_TOOL_FAILURES && attempts < MAX_LOCAL_TOOL_RETRIES) {
+            attempts++
+            delay(LOCAL_TOOL_RETRY_DELAY_MS)
+            result = toolExecutor.execute(call, tool)
+        }
+        if (result is ToolResult.Failure) {
+            failedCalls.add(signature)
+            if (attempts > 0) {
+                result = result.copy(
+                    content = result.content +
+                        "\n（应用已在本地重试 $attempts 次仍失败；请不要原样重试同一调用，请换参数或基于已有信息回答。）"
+                )
+            }
+        }
+        return result
+    }
+
+    /** 本轮消耗的 token：优先用 provider 上报值，缺失时按上下文字符数粗估。 */
+    private fun roundTokenUsage(
+        usage: ChatUsageAccumulator,
+        history: List<ChatMessage>,
+        tools: List<ToolSpec>
+    ): Long {
+        val reported = (usage.inputTokens ?: 0L) + (usage.outputTokens ?: 0L)
+        if (reported > 0L) return reported
+        val chars = history.sumOf { message ->
+            message.content.length.toLong() + message.toolCalls.sumOf { it.arguments.length.toLong() }
+        } + tools.sumOf { it.description.length.toLong() + it.parameters.toString().length.toLong() }
+        return (chars / 2).coerceAtLeast(1L)
+    }
+
+    /**
+     * 只折叠「倒数第二次 USER 消息之前」的工具结果：保留当前提问和紧邻的上一次提问的完整结果。
+     * 仅修改内存里的请求副本，不触碰数据库、UI 或 assistant 的 toolCallsJson。
+     */
+    private fun foldEarlierToolResults(messages: List<ChatMessage>): List<ChatMessage> {
+        val userIndexes = messages.indices.filter { messages[it].role == ChatRole.USER }
+        if (userIndexes.size < 2) return messages
+        val cutoff = userIndexes[userIndexes.size - 2]
+        val callsById = HashMap<String, ToolCall>()
+        messages.forEach { message -> message.toolCalls.forEach { callsById[it.id] = it } }
+        var changed = false
+        val folded = messages.mapIndexed { index, message ->
+            if (index >= cutoff || message.role != ChatRole.TOOL || message.toolCallId == null) {
+                message
+            } else {
+                val summary = summarizeToolResult(callsById[message.toolCallId], message.content)
+                if (summary.length >= message.content.length) {
+                    message
+                } else {
+                    changed = true
+                    message.copy(content = summary)
+                }
+            }
+        }
+        return if (changed) folded else messages
+    }
+
+    private fun summarizeToolResult(tool: ToolCall?, content: String): String {
+        val name = tool?.name ?: "工具"
+        val args = tool?.arguments?.takeIf { it.isNotBlank() }?.let { truncate(it, 160) } ?: "{}"
+        val json = runCatching { AiJson.parseToJsonElement(content) as? JsonObject }.getOrNull()
+        val details = mutableListOf<String>()
+        if (json != null) {
+            (json["status"] as? JsonPrimitive)?.contentOrNull?.let { details += "状态 $it" }
+            ((json["count"] as? JsonObject)?.get("value") as? JsonPrimitive)?.intOrNull
+                ?.let { details += "命中 $it 次" }
+            val scope = json["scope"] as? JsonObject
+            val from = (scope?.get("from_chapter") as? JsonPrimitive)?.intOrNull
+            val to = (scope?.get("to_chapter") as? JsonPrimitive)?.intOrNull
+            if (from != null && to != null) details += "覆盖第 $from–$to 章"
+            val error = json["error"] as? JsonObject
+            if (error != null) {
+                val code = (error["code"] as? JsonPrimitive)?.contentOrNull
+                val message = (error["message"] as? JsonPrimitive)?.contentOrNull
+                details += buildString {
+                    append("失败")
+                    if (!code.isNullOrBlank()) append(' ').append(code)
+                    if (!message.isNullOrBlank()) append("：").append(message.take(80))
+                }
+            }
+            val nextCursor = json["next_cursor"]
+            if (nextCursor != null && nextCursor !is JsonNull) details += "有下一页游标"
+        }
+        if (details.isEmpty()) details += "返回约 ${content.length} 字符"
+        return "[历史工具结果已折叠] $name($args)：${details.joinToString("，")}；完整结果见对话记录，如需明细请重新调用工具。"
+    }
+
+    private fun truncate(text: String, maxChars: Int): String =
+        if (text.length <= maxChars) text else text.take(maxChars) + "…"
 
     private suspend fun persistAssistant(
         conversationId: Long,
@@ -478,6 +619,12 @@ class AgentLoop @Inject constructor(
         const val INTERRUPTED_TOOL_RESULT = "（这次工具调用被中断，没有结果）"
         const val DETACHED_MAX_ROUNDS = 3
         const val WINDOW_MESSAGES = 20
+        const val MAX_LOCAL_TOOL_RETRIES = 1
+        const val LOCAL_TOOL_RETRY_DELAY_MS = 300L
+        val RETRYABLE_TOOL_FAILURES = setOf(
+            "READ_FAILED", "EXECUTION_FAILED", "RESOURCE_LIMIT",
+            "WEB_SEARCH_FAILED", "WEB_SCRAPE_FAILED", "MEMORY_QUERY_FAILED", "EMBEDDING_FAILED"
+        )
         /** 历史里保留原始界面源码的互动回复条数；更早的换成纯文字投影。 */
         const val KEEP_RAW_WIDGET_REPLIES = 2
         const val MAX_TOOL_STATUS_CHARS = 120

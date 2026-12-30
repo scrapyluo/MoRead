@@ -17,15 +17,16 @@ class GrepBookToolTest {
     private val registry = BookSourceRegistry()
     private fun tool(snapshot: ReadingScope = allowed, load: suspend (Int) -> ChapterDocument? = { i ->
         bodies.getOrNull(i)?.let { ChapterDocument(i, "章$i", it) }
-    }, limits: GrepLimits = GrepLimits()) = GrepBookTool(1, { book(bodies.size) }, load,
-        { revision }, snapshot, registry, { allowed }, limits)
+    }, limits: GrepLimits = GrepLimits(), sourceRegistry: BookSourceRegistry = registry) =
+        GrepBookTool(1, { book(bodies.size) }, load,
+            { revision }, snapshot, sourceRegistry, { allowed }, limits)
     private suspend fun query(tool: GrepBookTool = tool(), pattern: String = "猫", cursor: String? = null,
         extra: JsonObjectBuilder.() -> Unit = {}): JsonObject = Json.parseToJsonElement(tool.execute(buildJsonObject {
         put("pattern", pattern); put("max_samples", 1)
         cursor?.let { put("cursor", it) }; extra()
     }).content).jsonObject
     private fun JsonObject.cursor() = this["next_cursor"]?.jsonPrimitive?.contentOrNull
-    private fun JsonObject.code() = this["error"]?.jsonObject?.get("code")?.jsonPrimitive?.content
+    private fun JsonObject.code() = (this["error"] as? JsonObject)?.get("code")?.jsonPrimitive?.content
 
     @Test fun chapterRangeFiltersBeforeScanningAndCountsOnlyThatRange() = runTest {
         bodies = listOf("范围外猫猫猫", "目标猫猫", "边界猫未读猫", "未读猫")
@@ -161,18 +162,77 @@ class GrepBookToolTest {
         assertEquals("INVALID_ARGUMENT", query { putJsonObject("normalize") {} }.code())
     }
 
-    @Test fun registryEvictionAndRestartAreExplicit() {
-        val cache = BookSourceRegistry(maxCursors = 1, maxSources = 1)
-        val page = BookSourceRegistry.Page(1, "v1", allowed, "猫", true, 80, 1, "coverage")
-        val first = cache.issueCursor(page)
-        val second = cache.issueCursor(page.copy(skip = 2))
-        assertNull(cache.page(first))
-        assertNotNull(cache.page(second))
-        assertNull(BookSourceRegistry().page(second))
+    @Test fun cursorSurvivesRestartAndRegistryEviction() = runTest {
+        val first = query()
+        val cursor = first.cursor()!!
+        assertTrue(cursor.startsWith(GrepCursor.PREFIX))
+        assertTrue(cursor.length < 512)
+        val page = GrepCursor.decode(cursor)
+        assertNotNull(page)
+        assertEquals(cursor, GrepCursor.encode(page!!))
+        repeat(70) { query() }
+        val next = query(tool = tool(sourceRegistry = BookSourceRegistry()), cursor = cursor)
+        assertNull(next.code())
+        assertEquals(4, next["samples"]!!.jsonArray.single().jsonObject["match_start"]!!.jsonPrimitive.int)
+    }
+
+    @Test fun sourceRegistryStillEvictsOldReferences() {
+        val cache = BookSourceRegistry(maxSources = 1)
         val source = BookSourceRegistry.Source(1, "v1", allowed, 0, 2, 3, "猫")
         val old = cache.issueSource(source)
         assertNotEquals(old, cache.issueSource(source))
         assertNull(cache.source(old))
+    }
+
+    @Test fun blankOrNullCursorIsTreatedAsFirstQuery() = runTest {
+        listOf("", "   ", "\n").forEach { blank ->
+            val result = query(cursor = blank)
+            assertNull(result.code())
+            assertEquals(4, result["count"]!!.jsonObject["value"]!!.jsonPrimitive.int)
+            assertNotNull(result.cursor())
+        }
+        val jsonNull = query { put("cursor", JsonNull) }
+        assertNull(jsonNull.code())
+        assertEquals(4, jsonNull["count"]!!.jsonObject["value"]!!.jsonPrimitive.int)
+        assertEquals("CURSOR_INVALID", query(cursor = "null").code())
+    }
+
+    @Test fun cursorTrimsSurroundingWhitespace() = runTest {
+        val first = query()
+        val padded = query(cursor = "  ${first.cursor()}\n")
+        assertNull(padded.code())
+        assertEquals(4, padded["samples"]!!.jsonArray.single().jsonObject["match_start"]!!.jsonPrimitive.int)
+    }
+
+    @Test fun malformedAndTamperedCursorsAreRejected() = runTest {
+        val first = query()
+        val cursor = first.cursor()!!
+        assertNull(GrepCursor.decode(""))
+        assertNull(GrepCursor.decode("g2."))
+        assertNull(GrepCursor.decode(cursor + "x"))
+        assertNull(GrepCursor.decode("g2.forged"))
+        assertEquals("CURSOR_INVALID", query(cursor = "g2.forged").code())
+        val error = query(cursor = "g2.forged")
+        assertTrue(error.toString().contains("\"retry_without_cursor\":true"))
+        assertEquals("error", error["status"]!!.jsonPrimitive.content)
+        assertEquals(JsonNull, error["count"])
+        assertTrue(error["samples"]!!.jsonArray.isEmpty())
+        assertTrue(error["error"]!!.jsonObject["message"]!!.jsonPrimitive.content.isNotBlank())
+        assertFalse(error.containsKey("by_chapter"))
+        assertFalse(error.containsKey("scope"))
+        assertFalse(error.containsKey("next_cursor"))
+        assertEquals("CURSOR_INVALID", query(cursor = mutateCursor(cursor, 0, 3)).code())
+        assertEquals("CURSOR_INVALID", query(cursor = mutateCursor(cursor, 17, -1)).code())
+        assertEquals("CURSOR_INVALID", query(cursor = mutateCursor(cursor, 17, Int.MAX_VALUE)).code())
+        assertEquals("CURSOR_INVALID", query(cursor = mutateCursor(cursor, 9, 99)).code())
+        assertEquals("CURSOR_INVALID", query(cursor = mutateCursor(cursor, 24, 99)).code())
+        assertEquals("CURSOR_INVALID", query(cursor = mutateCursor(cursor, 21, 7)).code())
+    }
+
+    private fun mutateCursor(cursor: String, offset: Int, value: Int): String {
+        val bytes = java.util.Base64.getUrlDecoder().decode(cursor.removePrefix(GrepCursor.PREFIX))
+        java.nio.ByteBuffer.wrap(bytes).putInt(offset, value)
+        return GrepCursor.PREFIX + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
     }
 
     private fun book(chapters: Int) = BookEntity(id = 1, title = "测试书", author = "", coverPath = null,

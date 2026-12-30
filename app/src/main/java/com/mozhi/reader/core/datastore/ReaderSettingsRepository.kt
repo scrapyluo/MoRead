@@ -1193,6 +1193,31 @@ class ReaderSettingsRepository @Inject constructor(
         dataStore.edit { it[Keys.CompanionTokenUsage] = value }
     }
 
+    /** 伴读成本控制：工具轮数、单次提问 token 预算、是否折叠较早提问的工具结果。 */
+    val companionCostSettings: Flow<CompanionCostSettings> = dataStore.data.map { preferences ->
+        CompanionCostSettings(
+            maxToolRounds = (preferences[Keys.CompanionMaxToolRounds]
+                ?: CompanionCostSettings.DEFAULT_MAX_TOOL_ROUNDS)
+                .coerceIn(1, CompanionCostSettings.MAX_TOOL_ROUNDS),
+            tokenBudget = (preferences[Keys.CompanionTokenBudget] ?: 0).coerceAtLeast(0),
+            foldOldToolResults = preferences[Keys.CompanionFoldOldToolResults] ?: true
+        )
+    }
+
+    suspend fun setCompanionMaxToolRounds(value: Int) {
+        dataStore.edit {
+            it[Keys.CompanionMaxToolRounds] = value.coerceIn(1, CompanionCostSettings.MAX_TOOL_ROUNDS)
+        }
+    }
+
+    suspend fun setCompanionTokenBudget(value: Int) {
+        dataStore.edit { it[Keys.CompanionTokenBudget] = value.coerceAtLeast(0) }
+    }
+
+    suspend fun setCompanionFoldOldToolResults(value: Boolean) {
+        dataStore.edit { it[Keys.CompanionFoldOldToolResults] = value }
+    }
+
     val stageSettings: Flow<StageSettings> =
         dataStore.data.map { StageSettings.decode(it[Keys.StageSettings]) }.distinctUntilChanged()
 
@@ -1464,6 +1489,9 @@ class ReaderSettingsRepository @Inject constructor(
         val DiscussionPersonaId = longPreferencesKey("companion_discussion_persona_id")
         val SuggestionReplies = booleanPreferencesKey("companion_suggestion_replies")
         val CompanionTokenUsage = booleanPreferencesKey("companion_token_usage")
+        val CompanionMaxToolRounds = intPreferencesKey("companion_max_tool_rounds")
+        val CompanionTokenBudget = intPreferencesKey("companion_token_budget")
+        val CompanionFoldOldToolResults = booleanPreferencesKey("companion_fold_old_tool_results")
         val CompanionProcessDisplay = stringPreferencesKey("companion_process_display")
         val StageSettings = stringPreferencesKey("stage_settings")
         val CompanionGenUi = stringPreferencesKey("companion_genui")

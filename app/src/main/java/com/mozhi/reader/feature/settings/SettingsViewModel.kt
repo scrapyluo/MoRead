@@ -13,6 +13,7 @@ import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.database.entity.PersonaEntity
 import com.mozhi.reader.core.datastore.BookProactiveAnnotationLimits
 import com.mozhi.reader.core.datastore.CompanionAutonomySettings
+import com.mozhi.reader.core.datastore.CompanionCostSettings
 import com.mozhi.reader.core.datastore.CompanionMemorySettings
 import com.mozhi.reader.core.datastore.GlobalPromptPreset
 import com.mozhi.reader.core.datastore.ProactiveAnnotationLimits
@@ -61,6 +62,8 @@ data class SettingsUiState(
     val translationTarget: String = com.mozhi.reader.core.dictionary.TranslationTarget.ZH_HANS.code,
     /** agent 主动调用开关矩阵；全部默认关。 */
     val autonomy: CompanionAutonomySettings = CompanionAutonomySettings(),
+    /** 伴读成本控制：工具轮数、token 预算、旧工具结果折叠。 */
+    val cost: CompanionCostSettings = CompanionCostSettings(),
     val personas: List<PersonaEntity> = emptyList(),
     val activePersonaId: Long? = null,
     val isWorking: Boolean = false,
@@ -120,7 +123,8 @@ class SettingsViewModel @Inject constructor(
         val autonomy: CompanionAutonomySettings,
         val companionTokenUsageEnabled: Boolean,
         val processDisplay: com.mozhi.reader.core.datastore.CompanionProcessDisplay,
-        val translationTarget: String
+        val translationTarget: String,
+        val cost: CompanionCostSettings
     )
 
     private val appPrefs = combine(
@@ -132,7 +136,8 @@ class SettingsViewModel @Inject constructor(
         readerSettingsRepository.companionMultiBubbleEnabled,
         readerSettingsRepository.companionAutonomySettings,
         readerSettingsRepository.companionTokenUsageEnabled,
-        readerSettingsRepository.companionProcessDisplay
+        readerSettingsRepository.companionProcessDisplay,
+        readerSettingsRepository.companionCostSettings
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         AppPrefs(
@@ -144,7 +149,8 @@ class SettingsViewModel @Inject constructor(
             multiBubbleEnabled = values[5] as Boolean,
             autonomy = values[6] as CompanionAutonomySettings,
             companionTokenUsageEnabled = values[7] as Boolean,
-            processDisplay = values[8] as com.mozhi.reader.core.datastore.CompanionProcessDisplay
+            processDisplay = values[8] as com.mozhi.reader.core.datastore.CompanionProcessDisplay,
+            cost = values[9] as CompanionCostSettings
         )
     }
 
@@ -191,6 +197,7 @@ class SettingsViewModel @Inject constructor(
             companionTokenUsageEnabled = prefs.companionTokenUsageEnabled,
             processDisplay = prefs.processDisplay,
             autonomy = prefs.autonomy,
+            cost = prefs.cost,
             isWorking = isWorking,
             localStorageBytes = usage?.totalBytes
         )
@@ -299,6 +306,18 @@ class SettingsViewModel @Inject constructor(
 
     fun setCompanionTokenUsage(enabled: Boolean) {
         viewModelScope.launch { readerSettingsRepository.setCompanionTokenUsageEnabled(enabled) }
+    }
+
+    fun setCompanionMaxToolRounds(value: Int) {
+        viewModelScope.launch { readerSettingsRepository.setCompanionMaxToolRounds(value) }
+    }
+
+    fun setCompanionTokenBudget(value: Int) {
+        viewModelScope.launch { readerSettingsRepository.setCompanionTokenBudget(value) }
+    }
+
+    fun setCompanionFoldOldToolResults(value: Boolean) {
+        viewModelScope.launch { readerSettingsRepository.setCompanionFoldOldToolResults(value) }
     }
 
     fun setLongTermMemory(enabled: Boolean) {

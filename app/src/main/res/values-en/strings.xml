@@ -882,4 +882,15 @@
     <string name="import_mobi_too_large">MOBI / AZW3 files larger than 256 MiB cannot be imported</string>
     <string name="import_mobi_text_too_large">Decompressed ebook text exceeds the 64 MiB limit</string>
     <string name="import_mobi_failed">Could not convert or parse the MOBI / AZW3 file</string>
+    <string name="settings_cost_section">Cost control</string>
+    <string name="settings_cost_footer">The budget limits tool rounds and input context only; it never limits the final answer length. If replies are cut off, raise Max Tokens in the model settings (2048–4096 recommended).</string>
+    <string name="settings_cost_max_rounds">Max rounds per question</string>
+    <string name="settings_cost_rounds_value">%1$d rounds</string>
+    <string name="settings_cost_rounds_hint">Includes the final answer round; the last round has no tools, so the model answers from the evidence it already has.</string>
+    <string name="settings_cost_token_budget">Per-question token budget</string>
+    <string name="settings_cost_budget_unlimited">Unlimited</string>
+    <string name="settings_cost_budget_value">%2$dk</string>
+    <string name="settings_cost_budget_hint">Stops further tool calls once cumulative input + output tokens reach the budget; the final answer length is unaffected.</string>
+    <string name="settings_cost_fold_title">Fold older tool results</string>
+    <string name="settings_cost_fold_summary">Keep full tool results for the current and previous question; replace older ones with a one-line summary. Affects only the model history, not the database or UI.</string>
 </resources>

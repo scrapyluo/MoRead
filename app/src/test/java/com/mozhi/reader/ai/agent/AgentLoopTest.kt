@@ -657,4 +657,218 @@ class AgentLoopTest {
         assertEquals(listOf("a", "b"), repaired.filter { it.role == ChatRole.TOOL }.map { it.toolCallId })
         assertEquals("结果a", repaired[2].content)
     }
+
+    @Test
+    fun `transient tool failure is retried locally without an extra model round`() = runTest {
+        val dao = FakeChatDao(seed(ChatRole.USER to "查一下"))
+        var invocations = 0
+        val tool = object : AgentTool {
+            override val displayName = "会临时失败的查询"
+            override val spec = ToolSpec(
+                name = "flaky_tool",
+                description = "test",
+                parameters = buildJsonObject { put("type", "object") }
+            )
+
+            override suspend fun execute(arguments: JsonObject): ToolResult {
+                invocations++
+                return if (invocations == 1) ToolResult.Failure("READ_FAILED", "首次读取失败")
+                else ToolResult.Success("第二次成功")
+            }
+        }
+        var modelRounds = 0
+        val toolResultsSeenByModel = ArrayList<String>()
+        val events = loop(dao).runWith(1, listOf(tool)) {
+            AgentLoop.Streamer { messages, _ ->
+                modelRounds++
+                if (modelRounds == 1) {
+                    flowOf(ChatDelta.ToolCalls(listOf(ToolCall("c1", "flaky_tool", "{}"))))
+                } else {
+                    toolResultsSeenByModel += messages.last().content
+                    flowOf(ChatDelta.Text("完成"))
+                }
+            }
+        }.toList()
+
+        assertEquals(2, invocations)
+        assertEquals(2, modelRounds)
+        assertEquals(listOf("第二次成功"), toolResultsSeenByModel)
+        assertTrue(events.any { it is AgentEvent.ToolFinished && it.succeeded && it.resultPreview == "第二次成功" })
+    }
+
+    @Test
+    fun `exhausted local retry tells the model not to repeat the same call`() = runTest {
+        val dao = FakeChatDao(seed(ChatRole.USER to "查一下"))
+        val tool = EchoTool(ToolResult.Failure("READ_FAILED", "读取失败"))
+        var modelRounds = 0
+        var toolResultSeenByModel = ""
+        loop(dao).runWith(1, listOf(tool)) {
+            AgentLoop.Streamer { messages, _ ->
+                modelRounds++
+                if (modelRounds == 1) {
+                    flowOf(ChatDelta.ToolCalls(listOf(ToolCall("c1", "echo_tool", "{}"))))
+                } else {
+                    toolResultSeenByModel = messages.last().content
+                    flowOf(ChatDelta.Text("算了"))
+                }
+            }
+        }.toList()
+
+        assertEquals(2, tool.invocations)
+        assertTrue(toolResultSeenByModel.contains("本地重试 1 次仍失败"))
+        assertTrue(toolResultSeenByModel.contains("不要原样重试"))
+    }
+
+    @Test
+    fun `identical failed call is not executed twice in one turn`() = runTest {
+        val dao = FakeChatDao(seed(ChatRole.USER to "查一下"))
+        val tool = EchoTool(ToolResult.Failure("INVALID_ARGUMENT", "参数错误"))
+        var modelRounds = 0
+        loop(dao).runWith(1, listOf(tool)) {
+            AgentLoop.Streamer { _, _ ->
+                modelRounds++
+                when (modelRounds) {
+                    1 -> flowOf(ChatDelta.ToolCalls(listOf(ToolCall("c1", "echo_tool", "{\"x\":1}"))))
+                    2 -> flowOf(ChatDelta.ToolCalls(listOf(ToolCall("c2", "echo_tool", "{\"x\":1}"))))
+                    else -> flowOf(ChatDelta.Text("换一种问法"))
+                }
+            }
+        }.toList()
+
+        assertEquals(1, tool.invocations)
+        val toolRows = dao.messages.filter { it.role == ChatRole.TOOL.wire }
+        assertEquals(2, toolRows.size)
+        assertTrue(toolRows.last().content.contains("相同调用本轮已失败"))
+    }
+
+    @Test
+    fun `older tool results are folded while current and previous questions stay intact`() = runTest {
+        fun row(
+            id: Long,
+            role: ChatRole,
+            content: String,
+            toolCallId: String? = null,
+            calls: List<ToolCall> = emptyList()
+        ) = MessageEntity(
+            id = id, conversationId = 1, role = role.wire, content = content,
+            toolCallsJson = calls.takeIf { it.isNotEmpty() }
+                ?.let { AiJson.encodeToString(ListSerializer(ToolCall.serializer()), it) },
+            toolCallId = toolCallId, createdAt = id
+        )
+        val firstResult = """{"status":"complete","scope":{"from_chapter":1,"to_chapter":120},"count":{"value":37,"relation":"exact"},"samples":[{"matched_text":"猫","context_text":"${"长上下文".repeat(40)}","source_ref":"s1.x"}],"next_cursor":null}"""
+        val secondResult = """{"status":"complete","scope":{"from_chapter":1,"to_chapter":120},"count":{"value":12,"relation":"exact"},"samples":[{"matched_text":"狗","context_text":"${"上下文".repeat(40)}"}],"next_cursor":null}"""
+        val seeded = listOf(
+            row(1, ChatRole.USER, "第一问"),
+            row(2, ChatRole.ASSISTANT, "", calls = listOf(ToolCall("c1", "grep_book", "{\"pattern\":\"A\"}"))),
+            row(3, ChatRole.TOOL, firstResult, toolCallId = "c1"),
+            row(4, ChatRole.ASSISTANT, "第一问的回答"),
+            row(5, ChatRole.USER, "第二问"),
+            row(6, ChatRole.ASSISTANT, "", calls = listOf(ToolCall("c2", "grep_book", "{\"pattern\":\"B\"}"))),
+            row(7, ChatRole.TOOL, secondResult, toolCallId = "c2"),
+            row(8, ChatRole.ASSISTANT, "第二问的回答"),
+            row(9, ChatRole.USER, "第三问")
+        )
+        val dao = FakeChatDao(seeded)
+        var seen: List<ChatMessage> = emptyList()
+        loop(dao).runWith(1, emptyList()) {
+            AgentLoop.Streamer { messages, _ ->
+                seen = messages
+                flowOf(ChatDelta.Text("第三问的回答"))
+            }
+        }.toList()
+
+        val firstFolded = seen.first { it.role == ChatRole.TOOL && it.toolCallId == "c1" }
+        assertTrue(firstFolded.content.startsWith("[历史工具结果已折叠]"))
+        assertTrue(firstFolded.content.contains("grep_book"))
+        assertTrue(firstFolded.content.contains("命中 37 次"))
+        val secondKept = seen.first { it.role == ChatRole.TOOL && it.toolCallId == "c2" }
+        assertEquals(secondResult, secondKept.content)
+        assertEquals(listOf("c1", "c2"), seen.flatMap { it.toolCalls }.map { it.id })
+        assertEquals(
+            listOf("{\"pattern\":\"A\"}", "{\"pattern\":\"B\"}"),
+            seen.flatMap { it.toolCalls }.map { it.arguments }
+        )
+        assertEquals(firstResult, dao.messages.first { it.toolCallId == "c1" }.content)
+
+        val daoUnfolded = FakeChatDao(seeded)
+        var seenUnfolded: List<ChatMessage> = emptyList()
+        loop(daoUnfolded).runWith(1, emptyList(), foldOldToolResults = false) {
+            AgentLoop.Streamer { messages, _ ->
+                seenUnfolded = messages
+                flowOf(ChatDelta.Text("第三问的回答"))
+            }
+        }.toList()
+        assertEquals(firstResult, seenUnfolded.first { it.toolCallId == "c1" }.content)
+    }
+
+    @Test
+    fun `current turn tool results all stay full through the final answer`() = runTest {
+        val dao = FakeChatDao(seed(ChatRole.USER to "问"))
+        val tool = EchoTool("工具结果")
+        var round = 0
+        var finalHistory: List<ChatMessage> = emptyList()
+        loop(dao).runWith(1, listOf(tool)) {
+            AgentLoop.Streamer { messages, _ ->
+                round++
+                if (round <= 3) {
+                    flowOf(ChatDelta.ToolCalls(listOf(ToolCall("c$round", "echo_tool", "{\"q\":\"$round\"}"))))
+                } else {
+                    finalHistory = messages
+                    flowOf(ChatDelta.Text("最终回答"))
+                }
+            }
+        }.toList()
+
+        val toolResults = finalHistory.filter { it.role == ChatRole.TOOL }
+        assertEquals(listOf("c1", "c2", "c3"), toolResults.map { it.toolCallId })
+        assertEquals(listOf("工具结果", "工具结果", "工具结果"), toolResults.map { it.content })
+    }
+
+    @Test
+    fun `token budget forces a tool-less final answer`() = runTest {
+        val dao = FakeChatDao(seed(ChatRole.USER to "问"))
+        val tool = EchoTool("工具结果")
+        val toolLists = ArrayList<List<String>>()
+        var round = 0
+        loop(dao).runWith(1, listOf(tool), tokenBudget = 100) {
+            AgentLoop.Streamer { _, tools ->
+                toolLists += tools.map { it.name }
+                round++
+                if (round == 1) {
+                    flowOf(
+                        ChatDelta.ToolCalls(listOf(ToolCall("c1", "echo_tool", "{}"))),
+                        ChatDelta.Usage(80, 20, 100)
+                    )
+                } else {
+                    flowOf(ChatDelta.Text("基于现有资料的最终回答"))
+                }
+            }
+        }.toList()
+
+        assertEquals(listOf(listOf("echo_tool"), emptyList()), toolLists)
+        assertEquals(1, tool.invocations)
+        assertEquals("基于现有资料的最终回答", dao.messages.last().content)
+    }
+
+    @Test
+    fun `last allowed round answers without tools`() = runTest {
+        val dao = FakeChatDao(seed(ChatRole.USER to "问"))
+        val tool = EchoTool("工具结果")
+        val toolLists = ArrayList<List<String>>()
+        var round = 0
+        loop(dao).runWith(1, listOf(tool), maxRounds = 2) {
+            AgentLoop.Streamer { _, tools ->
+                toolLists += tools.map { it.name }
+                round++
+                if (round == 1) {
+                    flowOf(ChatDelta.ToolCalls(listOf(ToolCall("c1", "echo_tool", "{}"))))
+                } else {
+                    flowOf(ChatDelta.Text("最终回答"))
+                }
+            }
+        }.toList()
+
+        assertEquals(listOf(listOf("echo_tool"), emptyList()), toolLists)
+        assertEquals("最终回答", dao.messages.last().content)
+    }
 }

@@ -209,6 +209,64 @@ fun ChatDisplaySettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel) 
             }
         }
         item {
+            val cost = state.cost
+            val roundOptions = listOf(3, 4, 6, 8)
+            val roundLabels = roundOptions.associateWith {
+                stringResource(R.string.settings_cost_rounds_value, it)
+            }
+            val budgetOptions = listOf(0, 20000, 40000, 80000)
+            val budgetLabels = budgetOptions.associateWith { budget ->
+                if (budget == 0) stringResource(R.string.settings_cost_budget_unlimited)
+                else stringResource(R.string.settings_cost_budget_value, budget / 10000, budget / 1000)
+            }
+            MoReadSection(
+                title = stringResource(R.string.settings_cost_section),
+                icon = Icons.Outlined.Tune,
+                tone = SemanticSlot.AI,
+                footer = stringResource(R.string.settings_cost_footer)
+            ) {
+                MoReadBlock(title = stringResource(R.string.settings_cost_max_rounds)) {
+                    Column {
+                        MoReadSegmented(
+                            options = roundOptions,
+                            selected = cost.effectiveMaxToolRounds,
+                            onSelect = viewModel::setCompanionMaxToolRounds,
+                            label = { roundLabels.getValue(it) }
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_cost_rounds_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                MoReadRowDivider()
+                MoReadBlock(title = stringResource(R.string.settings_cost_token_budget)) {
+                    Column {
+                        MoReadSegmented(
+                            options = budgetOptions,
+                            selected = cost.effectiveTokenBudget,
+                            onSelect = viewModel::setCompanionTokenBudget,
+                            label = { budgetLabels.getValue(it) }
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_cost_budget_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                MoReadRowDivider()
+                MoReadSwitchRow(
+                    icon = Icons.Outlined.Notes,
+                    title = stringResource(R.string.settings_cost_fold_title),
+                    subtitle = stringResource(R.string.settings_cost_fold_summary),
+                    checked = cost.foldOldToolResults,
+                    onCheckedChange = viewModel::setCompanionFoldOldToolResults
+                )
+            }
+        }
+        item {
             val orbVisible by viewModel.companionOrbVisible.collectAsStateWithLifecycle()
             MoReadSection(title = stringResource(R.string.settings_reader_entry_section), icon = Icons.AutoMirrored.Outlined.MenuBook, tone = SemanticSlot.READING) {
                 MoReadSwitchRow(

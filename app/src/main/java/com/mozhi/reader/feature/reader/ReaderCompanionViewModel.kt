@@ -1051,7 +1051,7 @@ class ReaderCompanionViewModel @Inject constructor(
             streaming.clear()
             val ticker = viewModelScope.launchStreamingTicker(::publishStreamingSnapshot)
             try {
-                val (tools, systemPrompt) = prepareCompanionContext {
+                val (tools, systemPrompt, cost) = prepareCompanionContext {
                     val webSearchEnabled = webSearchSettingsStore.current().enabled
                     val readingScope = libraryRepository.getBook(book)?.let { entity ->
                         ReadingScopeResolver.resolve(
@@ -1061,6 +1061,7 @@ class ReaderCompanionViewModel @Inject constructor(
                     } ?: error("未找到当前书籍")
                     val memorySettings = settingsRepository.companionMemorySettings.first()
                     val autonomy = settingsRepository.companionAutonomySettings.first()
+                    val cost = settingsRepository.companionCostSettings.first()
                     val multiBubble = settingsRepository.companionMultiBubbleEnabled.first()
                     // 语音要「开关开着」且「这个角色真绑了音色」两个条件都成立才算有这项能力。
                     val voiceEnabled = autonomy.voiceRepliesEnabled && persona.voiceId.isNotBlank()
@@ -1113,10 +1114,17 @@ class ReaderCompanionViewModel @Inject constructor(
                             )
                         )
                     )
-                    tools to systemPrompt
+                    Triple(tools, systemPrompt, cost)
                 }
                 if (session.value.conversationId != conversationId) return@launch
-                agentLoop.run(conversationId, tools, systemPrompt)
+                agentLoop.run(
+                    conversationId = conversationId,
+                    tools = tools,
+                    systemPrompt = systemPrompt,
+                    maxRounds = cost.effectiveMaxToolRounds,
+                    tokenBudget = cost.effectiveTokenBudget,
+                    foldOldToolResults = cost.foldOldToolResults
+                )
                     .buffer(Channel.BUFFERED)
                     .flowOn(Dispatchers.Default)
                     .collect { event ->
