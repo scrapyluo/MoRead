@@ -34,6 +34,18 @@ val hasReleaseSigning = listOf(
     releaseKeyPassword
 ).all { !it.isNullOrBlank() }
 
+// 可与官方版并存安装的 QA debug 包（-PmoreadQaDebug=true）：包名加 .qa 后缀，版本号走独立的
+// 1.6.0-qa.N / 1_000_000+N 序列，并从自己的更新源检查更新（默认是 fork 的 Releases，
+// 可用 -PmoreadUpdateFeed=... 覆盖）。正式包保持官方更新源与版本号不变。
+val qaDebug = providers.gradleProperty("moreadQaDebug").orNull == "true"
+val qaBuildNumber = providers.gradleProperty("moreadQaBuild").orNull?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+val qaVersionCodeBase = 1_000_000
+val baseVersionCode = 90
+val baseVersionName = "1.6.0"
+val updateReleasesApi = providers.gradleProperty("moreadUpdateFeed").orNull?.takeIf(String::isNotBlank)
+    ?: if (qaDebug) "https://api.github.com/repos/scrapyluo/MoRead/releases?per_page=10"
+    else "https://api.github.com/repos/ovo066/MoRead/releases?per_page=10"
+
 android {
     namespace = "com.mozhi.reader"
     compileSdk = 37
@@ -44,10 +56,11 @@ android {
         minSdk = 26
         targetSdk = 37
         // 测试期曾发过仓库外的高编号包，编号跳档保证覆盖安装不降级。
-        versionCode = 90
-        versionName = "1.6.0"
+        versionCode = if (qaDebug) qaVersionCodeBase + qaBuildNumber else baseVersionCode
+        versionName = if (qaDebug) "$baseVersionName-qa.$qaBuildNumber" else baseVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
+        buildConfigField("String", "UPDATE_RELEASES_API", "\"$updateReleasesApi\"")
 
         javaCompileOptions {
             annotationProcessorOptions {
@@ -76,7 +89,7 @@ android {
     buildTypes {
         getByName("debug") {
             // Optional isolated device QA alongside an installed, officially signed app.
-            if (providers.gradleProperty("moreadQaDebug").orNull == "true") {
+            if (qaDebug) {
                 applicationIdSuffix = ".qa"
             }
         }

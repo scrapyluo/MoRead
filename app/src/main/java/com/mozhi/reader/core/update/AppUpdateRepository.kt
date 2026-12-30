@@ -113,7 +113,8 @@ class AppUpdateRepository @Inject constructor(
 
     private fun fetchReleases(): List<GitHubRelease> {
         val request = Request.Builder()
-            .url(RELEASES_API)
+            // 正式包查官方仓库；可并存安装的 QA 包查自己的更新源（见 app/build.gradle.kts）。
+            .url(BuildConfig.UPDATE_RELEASES_API)
             .header("Accept", "application/vnd.github+json")
             .header("User-Agent", "MoRead/${BuildConfig.VERSION_NAME}")
             .build()
@@ -231,7 +232,6 @@ class AppUpdateRepository @Inject constructor(
     )
 
     private companion object {
-        const val RELEASES_API = "https://api.github.com/repos/ovo066/MoRead/releases?per_page=10"
         val JSON = Json { ignoreUnknownKeys = true }
     }
 }
