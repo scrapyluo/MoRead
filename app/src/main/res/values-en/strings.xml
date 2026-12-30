@@ -893,4 +893,6 @@
     <string name="settings_cost_budget_hint">Stops further tool calls once cumulative input + output tokens reach the budget; the final answer length is unaffected.</string>
     <string name="settings_cost_fold_title">Fold older tool results</string>
     <string name="settings_cost_fold_summary">Keep full tool results for the current and previous question; replace older ones with a one-line summary. Affects only the model history, not the database or UI.</string>
+    <string name="settings_cost_answer_tools_title">Keep tools on the answer round</string>
+    <string name="settings_cost_answer_tools_summary">On: the main model can still call tools to fill gaps (about 2.6k extra tokens of tool definitions). Off: it answers from existing material only. Applies only when a separate Companion tools model is assigned.</string>
 </resources>

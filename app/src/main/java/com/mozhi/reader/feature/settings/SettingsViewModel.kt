@@ -320,6 +320,10 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { readerSettingsRepository.setCompanionFoldOldToolResults(value) }
     }
 
+    fun setCompanionKeepToolsOnAnswerRound(value: Boolean) {
+        viewModelScope.launch { readerSettingsRepository.setCompanionKeepToolsOnAnswerRound(value) }
+    }
+
     fun setLongTermMemory(enabled: Boolean) {
         viewModelScope.launch { readerSettingsRepository.setCompanionLongTermMemory(enabled) }
     }

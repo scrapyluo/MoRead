@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mozhi.reader.ai.agent.AgentEvent
 import com.mozhi.reader.ai.agent.AgentLoop
+import com.mozhi.reader.ai.agent.AgentTool
 import com.mozhi.reader.ai.agent.CompanionToolRouter
 import com.mozhi.reader.ai.agent.ReaderToolset
 import com.mozhi.reader.ai.chat.AiChatRepository
@@ -22,11 +23,13 @@ import com.mozhi.reader.ai.prompt.ConversationShape
 import com.mozhi.reader.ai.search.WebSearchSettingsStore
 import com.mozhi.reader.core.database.entity.ConversationEntity
 import com.mozhi.reader.core.database.entity.MessageEntity
+import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.database.entity.PersonaChatAppearance
 import com.mozhi.reader.core.database.entity.PersonaEntity
 import com.mozhi.reader.core.database.entity.chatAppearance
 import com.mozhi.reader.core.database.entity.enabledTools
 import com.mozhi.reader.core.datastore.CompanionAutonomySettings
+import com.mozhi.reader.core.datastore.CompanionCostSettings
 import com.mozhi.reader.core.datastore.ReaderSettings
 import com.mozhi.reader.core.datastore.ReaderSettingsRepository
 import com.mozhi.reader.core.di.ApplicationScope
@@ -1051,7 +1054,7 @@ class ReaderCompanionViewModel @Inject constructor(
             streaming.clear()
             val ticker = viewModelScope.launchStreamingTicker(::publishStreamingSnapshot)
             try {
-                val (tools, systemPrompt, cost) = prepareCompanionContext {
+                val (tools, systemPrompt, toolPlannerPrompt, cost) = prepareCompanionContext {
                     val webSearchEnabled = webSearchSettingsStore.current().enabled
                     val readingScope = libraryRepository.getBook(book)?.let { entity ->
                         ReadingScopeResolver.resolve(
@@ -1114,13 +1117,17 @@ class ReaderCompanionViewModel @Inject constructor(
                             )
                         )
                     )
-                    Triple(tools, systemPrompt, cost)
+                    val toolPlannerPrompt = contextBuilder.buildToolPlannerPrompt(book, readingScope)
+                    PreparedCompanionRun(tools, systemPrompt, toolPlannerPrompt, cost)
                 }
                 if (session.value.conversationId != conversationId) return@launch
                 agentLoop.run(
                     conversationId = conversationId,
                     tools = tools,
                     systemPrompt = systemPrompt,
+                    toolModelRole = ModelRole.COMPANION_TOOLS,
+                    toolSystemPrompt = toolPlannerPrompt,
+                    keepToolsForAnswer = cost.keepToolsOnAnswerRound,
                     maxRounds = cost.effectiveMaxToolRounds,
                     tokenBudget = cost.effectiveTokenBudget,
                     foldOldToolResults = cost.foldOldToolResults
@@ -1300,3 +1307,11 @@ class ReaderCompanionViewModel @Inject constructor(
 }
 
 private fun runningToolStatus(displayName: String): String = "正在$displayName…"
+
+/** 一轮伴读请求准备结果：工具、主模型提示词、工具模型规划提示词与成本设置。 */
+private data class PreparedCompanionRun(
+    val tools: List<AgentTool>,
+    val systemPrompt: String,
+    val toolPlannerPrompt: String,
+    val cost: CompanionCostSettings
+)

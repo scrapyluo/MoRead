@@ -888,4 +888,6 @@
     <string name="settings_cost_budget_hint">累计输入+输出 token 达到预算后停止继续调用工具，不影响最终回答的输出长度。</string>
     <string name="settings_cost_fold_title">折叠较早提问的工具结果</string>
     <string name="settings_cost_fold_summary">保留当前和上一次提问的完整工具结果，更早的替换为一行摘要；只影响发给模型的历史，数据库和界面不变。</string>
+    <string name="settings_cost_answer_tools_title">回答轮保留工具兜底</string>
+    <string name="settings_cost_answer_tools_summary">开启：主模型回答时仍可调用工具补查（多带约 2.6k token 的工具定义）；关闭：主模型只基于已有资料回答。仅在分配了与主模型不同的「伴读工具」模型时生效。</string>
 </resources>

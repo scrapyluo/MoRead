@@ -1,17 +1,27 @@
 package com.mozhi.reader.ai.agent
 
 import com.mozhi.reader.ai.client.AiClientException
+import com.mozhi.reader.ai.client.AiClientFactory
 import com.mozhi.reader.ai.client.AiJson
+import com.mozhi.reader.ai.client.ChatApiClient
 import com.mozhi.reader.ai.client.ChatDelta
 import com.mozhi.reader.ai.client.ChatMessage
+import com.mozhi.reader.ai.client.ChatOptions
 import com.mozhi.reader.ai.client.ChatRole
+import com.mozhi.reader.ai.client.ResolvedChatClient
 import com.mozhi.reader.ai.client.ToolCall
 import com.mozhi.reader.ai.client.ToolSpec
 import com.mozhi.reader.core.database.dao.ChatDao
+import com.mozhi.reader.core.database.entity.AiProviderEntity
+import com.mozhi.reader.core.database.entity.AiProviderType
 import com.mozhi.reader.core.database.entity.ConversationEntity
 import com.mozhi.reader.core.database.entity.MessageEntity
+import com.mozhi.reader.core.database.entity.ModelRole
+import io.mockk.coEvery
+import io.mockk.mockk
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import com.mozhi.reader.ai.memory.RollingSummarizer
@@ -217,6 +227,39 @@ class AgentLoopTest {
             toolExecutor = AgentToolExecutor { }
         )
 
+    private fun loopWithFactory(dao: ChatDao, factory: AiClientFactory) =
+        AgentLoop(
+            dao,
+            clientFactory = dagger.Lazy { factory },
+            attachmentStore = dagger.Lazy { error("no attachments in these tests") },
+            rollingSummarizer = dagger.Lazy {
+                RollingSummarizer(dao, dagger.Lazy { error("summariser never calls the factory here") })
+            },
+            toolExecutor = AgentToolExecutor { }
+        )
+
+    private class FakeChatClient(
+        private val deltas: () -> List<ChatDelta>
+    ) : ChatApiClient {
+        var calls = 0
+            private set
+        val seenMessages = ArrayList<List<ChatMessage>>()
+        val seenTools = ArrayList<List<ToolSpec>>()
+        override fun chatStream(
+            messages: List<ChatMessage>,
+            tools: List<ToolSpec>,
+            options: ChatOptions
+        ): Flow<ChatDelta> = flow {
+            calls++
+            seenMessages += messages
+            seenTools += tools
+            deltas().forEach { emit(it) }
+        }
+
+        override suspend fun chat(messages: List<ChatMessage>, options: ChatOptions): String = error("unused")
+        override suspend fun embed(texts: List<String>): List<FloatArray> = error("unused")
+    }
+
     @Test
     fun `typed tool outcomes are identical in persistent and detached rounds`() = runTest {
         val outcomes = listOf(
@@ -323,6 +366,249 @@ class AgentLoopTest {
         // Persisted rows mirror that plumbing.
         val roles = dao.messages.map { it.role }
         assertEquals(listOf("user", "assistant", "tool", "assistant"), roles)
+    }
+
+    @Test
+    fun `tool model runs tool rounds while main model only answers`() = runTest {
+        val dao = FakeChatDao(seed(ChatRole.SYSTEM to "main-system", ChatRole.USER to "问题"))
+        val tool = EchoTool("工具结果")
+        val plannerRequests = ArrayList<List<ChatMessage>>()
+        val plannerSpecs = ArrayList<List<ToolSpec>>()
+        val mainRequests = ArrayList<List<ChatMessage>>()
+        val mainSpecs = ArrayList<List<ToolSpec>>()
+        var plannerRound = 0
+        val planner = AgentLoop.Streamer { messages, specs ->
+            plannerRequests += messages
+            plannerSpecs += specs
+            plannerRound++
+            when (plannerRound) {
+                1 -> flowOf(
+                    ChatDelta.Text("planner draft"),
+                    ChatDelta.ToolCalls(listOf(ToolCall("call_1", "echo_tool", "{}")))
+                )
+                else -> flowOf(
+                    ChatDelta.Text("无需工具"),
+                    ChatDelta.ToolCalls(listOf(ToolCall("stop_1", "no_tools_needed", "{}")))
+                )
+            }
+        }
+        val main = AgentLoop.Streamer { messages, specs ->
+            mainRequests += messages
+            mainSpecs += specs
+            flowOf(ChatDelta.Text("主回答"))
+        }
+
+        val events = loop(dao).runWithStreamers(
+            conversationId = 1,
+            tools = listOf(tool),
+            systemPrompt = "main-system",
+            toolSystemPrompt = "planner-system",
+            maxRounds = 5,
+            mainStreamer = main,
+            plannerStreamer = planner
+        ).toList()
+
+        assertEquals(1, tool.invocations)
+        assertEquals(2, plannerRequests.size)
+        assertEquals("planner-system", plannerRequests.first().first().content)
+        assertTrue(plannerSpecs.first().any { it.name == "no_tools_needed" })
+        assertTrue(plannerSpecs.first().any { it.name == "echo_tool" })
+        assertEquals(1, mainRequests.size)
+        assertEquals("main-system", mainRequests.first().first().content)
+        assertTrue(mainSpecs.single().none { it.name == "no_tools_needed" })
+        assertTrue(mainSpecs.single().any { it.name == "echo_tool" })
+        val texts = events.filterIsInstance<AgentEvent.Text>().map { it.text }
+        assertEquals(listOf("主回答"), texts)
+        val mainHistory = mainRequests.single()
+        assertTrue(mainHistory.any { it.role == ChatRole.ASSISTANT && it.toolCalls.any { c -> c.name == "echo_tool" } })
+        assertTrue(mainHistory.any { it.role == ChatRole.TOOL && it.content == "工具结果" })
+        // 终止工具不落库；工具模型的文字不落库。
+        assertTrue(dao.messages.none { it.toolCallsJson?.contains("no_tools_needed") == true })
+        assertTrue(dao.messages.none { it.content.contains("planner draft") || it.content.contains("无需工具") })
+        assertEquals("主回答", dao.messages.last().content)
+    }
+
+    @Test
+    fun `tool model text without tool calls is discarded and main answers without tools when disabled`() = runTest {
+        val dao = FakeChatDao(seed(ChatRole.SYSTEM to "main-system", ChatRole.USER to "你好"))
+        val mainSpecs = ArrayList<List<ToolSpec>>()
+        val main = AgentLoop.Streamer { _, specs ->
+            mainSpecs += specs
+            flowOf(ChatDelta.Text("主回答"))
+        }
+        val planner = AgentLoop.Streamer { _, _ -> flowOf(ChatDelta.Text("便宜模型直接回答")) }
+        val events = loop(dao).runWithStreamers(
+            conversationId = 1,
+            tools = listOf(EchoTool("x")),
+            systemPrompt = "main-system",
+            toolSystemPrompt = "planner-system",
+            keepToolsForAnswer = false,
+            maxRounds = 3,
+            mainStreamer = main,
+            plannerStreamer = planner
+        ).toList()
+
+        assertEquals(listOf("主回答"), events.filterIsInstance<AgentEvent.Text>().map { it.text })
+        assertTrue(mainSpecs.single().isEmpty())
+        assertTrue(dao.messages.none { it.content.contains("便宜模型") })
+        assertEquals("主回答", dao.messages.last().content)
+    }
+
+    @Test
+    fun `main answer round can still call tools when enabled`() = runTest {
+        val dao = FakeChatDao(seed(ChatRole.SYSTEM to "main-system", ChatRole.USER to "问题"))
+        val tool = EchoTool("补查结果")
+        val mainSpecs = ArrayList<List<ToolSpec>>()
+        var mainRound = 0
+        val main = AgentLoop.Streamer { _, specs ->
+            mainSpecs += specs
+            mainRound++
+            if (mainRound == 1) {
+                flowOf(ChatDelta.ToolCalls(listOf(ToolCall("m1", "echo_tool", "{}"))))
+            } else {
+                flowOf(ChatDelta.Text("最终回答"))
+            }
+        }
+        val planner = AgentLoop.Streamer { _, _ ->
+            flowOf(ChatDelta.ToolCalls(listOf(ToolCall("s1", "no_tools_needed", "{}"))))
+        }
+        val events = loop(dao).runWithStreamers(
+            conversationId = 1,
+            tools = listOf(tool),
+            systemPrompt = "main-system",
+            toolSystemPrompt = "planner-system",
+            keepToolsForAnswer = true,
+            maxRounds = 5,
+            mainStreamer = main,
+            plannerStreamer = planner
+        ).toList()
+
+        assertEquals(1, tool.invocations)
+        assertEquals(2, mainSpecs.size)
+        assertTrue(mainSpecs.first().any { it.name == "echo_tool" })
+        assertEquals(listOf("最终回答"), events.filterIsInstance<AgentEvent.Text>().map { it.text })
+    }
+
+    @Test
+    fun `answer round without tools reports notice instead of executing tools`() = runTest {
+        val dao = FakeChatDao(seed(ChatRole.USER to "问题"))
+        val tool = EchoTool("不应执行")
+        val main = AgentLoop.Streamer { _, _ ->
+            flowOf(ChatDelta.ToolCalls(listOf(ToolCall("m1", "echo_tool", "{}"))))
+        }
+        val planner = AgentLoop.Streamer { _, _ ->
+            flowOf(ChatDelta.ToolCalls(listOf(ToolCall("s1", "no_tools_needed", "{}"))))
+        }
+        loop(dao).runWithStreamers(
+            conversationId = 1,
+            tools = listOf(tool),
+            systemPrompt = "main-system",
+            toolSystemPrompt = "planner-system",
+            keepToolsForAnswer = false,
+            maxRounds = 4,
+            mainStreamer = main,
+            plannerStreamer = planner
+        ).toList()
+
+        assertEquals(0, tool.invocations)
+        assertTrue(dao.messages.last().content.contains("本轮回答不提供工具"))
+    }
+
+    @Test
+    fun `tool model never consumes the final answer round`() = runTest {
+        val dao = FakeChatDao(seed(ChatRole.USER to "问题"))
+        val tool = EchoTool("结果")
+        var plannerRound = 0
+        val planner = AgentLoop.Streamer { _, _ ->
+            plannerRound++
+            flowOf(ChatDelta.ToolCalls(listOf(ToolCall("p$plannerRound", "echo_tool", "{}"))))
+        }
+        val mainSpecs = ArrayList<List<ToolSpec>>()
+        val main = AgentLoop.Streamer { _, specs ->
+            mainSpecs += specs
+            flowOf(ChatDelta.Text("主回答"))
+        }
+        loop(dao).runWithStreamers(
+            conversationId = 1,
+            tools = listOf(tool),
+            systemPrompt = "main-system",
+            toolSystemPrompt = "planner-system",
+            maxRounds = 2,
+            mainStreamer = main,
+            plannerStreamer = planner
+        ).toList()
+
+        assertEquals(1, plannerRound)
+        assertEquals(1, tool.invocations)
+        assertTrue(mainSpecs.single().isEmpty())
+        assertEquals("主回答", dao.messages.last().content)
+    }
+
+    @Test
+    fun `unassigned tool model keeps the single-model flow`() = runTest {
+        val dao = FakeChatDao(seed(ChatRole.USER to "你好"))
+        val mainClient = FakeChatClient { listOf(ChatDelta.Text("主回答")) }
+        val factory = mockk<AiClientFactory>()
+        val provider = AiProviderEntity(1, "P", "https://example.invalid", "key", AiProviderType.CHAT, createdAt = 0)
+        coEvery { factory.forRole(ModelRole.CHAT) } returns ResolvedChatClient(mainClient, ChatOptions.Default, provider, "main-model")
+        coEvery { factory.forRole(ModelRole.COMPANION_TOOLS) } throws AiClientException.NotConfigured("伴读工具模型")
+        val events = loopWithFactory(dao, factory).run(
+            conversationId = 1,
+            tools = emptyList(),
+            systemPrompt = "main-system",
+            toolModelRole = ModelRole.COMPANION_TOOLS,
+            toolSystemPrompt = "planner-system"
+        ).toList()
+
+        assertEquals(1, mainClient.calls)
+        assertEquals("main-system", mainClient.seenMessages.single().first().content)
+        assertEquals(listOf("主回答"), events.filterIsInstance<AgentEvent.Text>().map { it.text })
+    }
+
+    @Test
+    fun `tool model equal to main model is skipped`() = runTest {
+        val dao = FakeChatDao(seed(ChatRole.USER to "你好"))
+        val mainClient = FakeChatClient { listOf(ChatDelta.Text("主回答")) }
+        val toolClient = FakeChatClient { listOf(ChatDelta.Text("不应调用")) }
+        val factory = mockk<AiClientFactory>()
+        val provider = AiProviderEntity(1, "P", "https://example.invalid", "key", AiProviderType.CHAT, createdAt = 0)
+        coEvery { factory.forRole(ModelRole.CHAT) } returns ResolvedChatClient(mainClient, ChatOptions.Default, provider, "same-model")
+        coEvery { factory.forRole(ModelRole.COMPANION_TOOLS) } returns ResolvedChatClient(toolClient, ChatOptions.Default, provider, "same-model")
+        loopWithFactory(dao, factory).run(
+            conversationId = 1,
+            tools = emptyList(),
+            systemPrompt = "main-system",
+            toolModelRole = ModelRole.COMPANION_TOOLS,
+            toolSystemPrompt = "planner-system"
+        ).toList()
+
+        assertEquals(1, mainClient.calls)
+        assertEquals(0, toolClient.calls)
+    }
+
+    @Test
+    fun `distinct tool model is used for tool rounds only`() = runTest {
+        val dao = FakeChatDao(seed(ChatRole.USER to "问题"))
+        val mainClient = FakeChatClient { listOf(ChatDelta.Text("主回答")) }
+        val toolClient = FakeChatClient {
+            listOf(ChatDelta.ToolCalls(listOf(ToolCall("s1", "no_tools_needed", "{}"))))
+        }
+        val factory = mockk<AiClientFactory>()
+        val provider = AiProviderEntity(1, "P", "https://example.invalid", "key", AiProviderType.CHAT, createdAt = 0)
+        coEvery { factory.forRole(ModelRole.CHAT) } returns ResolvedChatClient(mainClient, ChatOptions.Default, provider, "main-model")
+        coEvery { factory.forRole(ModelRole.COMPANION_TOOLS) } returns ResolvedChatClient(toolClient, ChatOptions.Default, provider, "tool-model")
+        loopWithFactory(dao, factory).run(
+            conversationId = 1,
+            tools = emptyList(),
+            systemPrompt = "main-system",
+            toolModelRole = ModelRole.COMPANION_TOOLS,
+            toolSystemPrompt = "planner-system"
+        ).toList()
+
+        assertEquals(1, toolClient.calls)
+        assertEquals(1, mainClient.calls)
+        assertEquals("planner-system", toolClient.seenMessages.single().first().content)
+        assertEquals("main-system", mainClient.seenMessages.single().first().content)
     }
 
     @Test

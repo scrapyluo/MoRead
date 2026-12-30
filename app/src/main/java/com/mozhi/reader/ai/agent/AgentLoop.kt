@@ -9,6 +9,7 @@ import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatOptions
 import com.mozhi.reader.ai.client.ChatPart
 import com.mozhi.reader.ai.client.ChatRole
+import com.mozhi.reader.ai.client.ResolvedChatClient
 import com.mozhi.reader.ai.client.ToolCall
 import com.mozhi.reader.ai.client.ToolSpec
 import com.mozhi.reader.ai.memory.RollingSummarizer
@@ -21,16 +22,21 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 /** What the UI sees while the agent works. */
 sealed interface AgentEvent {
@@ -98,22 +104,64 @@ class AgentLoop @Inject constructor(
      * [systemPrompt] 非空时在本轮用它替换历史里的 system 消息（不落库）：
      * 伴读会话每轮由 ContextBuilder 按最新进度/记忆重建系统提示词，
      * 落库的那份只是会话创建时的快照。
+     *
+     * [toolModelRole] 显式分配了与主模型不同的模型时，工具/检索轮改由它执行（见
+     * [runWithStreamers]）；未分配、解析失败或与主模型相同时完全不启用，行为与单模型一致。
      */
     fun run(
         conversationId: Long,
         tools: List<AgentTool>,
         systemPrompt: String? = null,
         modelRole: ModelRole = ModelRole.CHAT,
+        toolModelRole: ModelRole? = null,
+        toolSystemPrompt: String? = null,
+        keepToolsForAnswer: Boolean = true,
         maxRounds: Int = MAX_ROUNDS,
         tokenBudget: Int = 0,
         foldOldToolResults: Boolean = true,
         validateContext: suspend () -> Unit = {}
-    ): Flow<AgentEvent> = runWith(
-        conversationId, tools, systemPrompt, maxRounds, tokenBudget, foldOldToolResults, validateContext
-    ) {
+    ): Flow<AgentEvent> = flow {
         val resolved = clientFactory.get().forRole(modelRole)
-        Streamer { messages, specs ->
+        val main = Streamer { messages, specs ->
             resolved.client.chatStream(messages, specs, resolved.options)
+        }
+        val planner = resolveToolPlanner(toolModelRole, resolved)?.let { plannerResolved ->
+            Streamer { messages, specs ->
+                plannerResolved.client.chatStream(messages, specs, plannerResolved.options)
+            }
+        }
+        emitAll(
+            runWithStreamers(
+                conversationId = conversationId,
+                tools = tools,
+                systemPrompt = systemPrompt,
+                maxRounds = maxRounds,
+                tokenBudget = tokenBudget,
+                foldOldToolResults = foldOldToolResults,
+                validateContext = validateContext,
+                toolSystemPrompt = toolSystemPrompt,
+                keepToolsForAnswer = keepToolsForAnswer,
+                mainStreamer = main,
+                plannerStreamer = planner
+            )
+        )
+    }
+
+    /** 未分配（NotConfigured）、解析失败或与主模型相同时返回 null：不启用两段式。 */
+    private suspend fun resolveToolPlanner(
+        role: ModelRole?,
+        main: ResolvedChatClient
+    ): ResolvedChatClient? {
+        if (role == null) return null
+        val planner = try {
+            clientFactory.get().forRole(role)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return null
+        }
+        return planner.takeIf {
+            it.provider.id != main.provider.id || it.modelName != main.modelName
         }
     }
 
@@ -195,6 +243,41 @@ class AgentLoop @Inject constructor(
         validateContext: suspend () -> Unit = {},
         resolve: suspend () -> Streamer
     ): Flow<AgentEvent> = flow {
+        emitAll(
+            runWithStreamers(
+                conversationId = conversationId,
+                tools = tools,
+                systemPrompt = systemPrompt,
+                maxRounds = maxRounds,
+                tokenBudget = tokenBudget,
+                foldOldToolResults = foldOldToolResults,
+                validateContext = validateContext,
+                mainStreamer = resolve()
+            )
+        )
+    }
+
+    /**
+     * 两段式伴读循环：[plannerStreamer] 非空时，工具/检索轮由它执行，主模型 [mainStreamer]
+     * 只负责最终回答；planner 未提供时与原有单模型循环完全一致。
+     *
+     * planner 阶段的文字与思维链不展示、不落库，只保留真实工具调用与结果；`no_tools_needed`
+     * 是只对 planner 可见的终止工具，不执行、不落库。planner 最多占用 [maxRounds] 的最后一轮
+     * 之前，最后一轮/预算轮强制切回主模型。
+     */
+    internal fun runWithStreamers(
+        conversationId: Long,
+        tools: List<AgentTool>,
+        systemPrompt: String? = null,
+        maxRounds: Int = MAX_ROUNDS,
+        tokenBudget: Int = 0,
+        foldOldToolResults: Boolean = true,
+        validateContext: suspend () -> Unit = {},
+        toolSystemPrompt: String? = null,
+        keepToolsForAnswer: Boolean = true,
+        mainStreamer: Streamer,
+        plannerStreamer: Streamer? = null
+    ): Flow<AgentEvent> = flow {
         val entities = chatDao.getMessages(conversationId)
         val conversation = chatDao.getConversation(conversationId)
         val consolidatedThrough = conversation?.memoryConsolidatedThroughMessageId ?: 0L
@@ -231,21 +314,34 @@ class AgentLoop @Inject constructor(
         val requestHistory = if (foldOldToolResults) foldEarlierToolResults(windowed) else windowed
         val history = (system + summary + requestHistory).toMutableList()
         if (history.none { it.role == ChatRole.USER }) throw AiClientException.Empty()
-        val streamer = resolve()
         val specs = tools.map { it.spec }
         val byName = tools.associateBy { it.spec.name }
+        val plannerSystem = toolSystemPrompt?.takeIf { it.isNotBlank() }
+            ?: (systemPrompt?.takeIf { it.isNotBlank() }?.let { it + "\n\n" + PLANNER_FALLBACK_INSTRUCTION }
+                ?: PLANNER_FALLBACK_INSTRUCTION)
+        val plannerSpecs = specs + NO_TOOLS_NEEDED_SPEC
         var producedText = false
 
         val roundLimit = maxRounds.coerceIn(1, MAX_ROUNDS)
         var cumulativeTokens = 0L
         val failedCalls = ConcurrentHashMap.newKeySet<String>()
+        // 工具阶段至少要给主模型留一轮作答；没有 planner 时整段逻辑与原有单模型循环一致。
+        var planning = plannerStreamer != null && roundLimit > 1
         repeat(roundLimit) { round ->
             // Multi-book conversations must recheck frozen consent before sending ANY history.
             validateContext()
             val budgetReached = tokenBudget > 0 && round > 0 && cumulativeTokens >= tokenBudget.toLong()
             val lastRound = round == roundLimit - 1
-            // 最后一轮或达到预算时不再提供工具：让模型基于已收集的资料直接作答，而不是继续检索。
-            val toolsForRound = if (budgetReached || lastRound) emptyList() else specs
+            if (planning && (budgetReached || lastRound)) planning = false
+            val usePlanner = planning
+            // 最后一轮、达到预算或关闭回答轮工具时不再提供工具，让模型基于已有资料作答。
+            val toolsForRound = when {
+                usePlanner -> plannerSpecs
+                budgetReached || lastRound || !keepToolsForAnswer -> emptyList()
+                else -> specs
+            }
+            val activeStreamer = if (usePlanner) plannerStreamer!! else mainStreamer
+            val activeHistory = if (usePlanner) plannerRequestHistory(history, plannerSystem) else history
             val roundId = UUID.randomUUID().toString()
             emit(AgentEvent.RoundStarted(roundId))
             val text = StringBuilder()
@@ -253,23 +349,43 @@ class AgentLoop @Inject constructor(
             val reasoning = StringBuilder()
             val usage = ChatUsageAccumulator()
             var requested: List<ToolCall> = emptyList()
-            streamer.stream(history, toolsForRound).collect { delta ->
+            activeStreamer.stream(activeHistory, toolsForRound).collect { delta ->
                 when (delta) {
                     is ChatDelta.Text -> {
                         text.append(delta.text)
-                        emit(AgentEvent.Text(delta.text))
+                        // 工具模型的文字一律不展示：它只负责决定工具调用，回答由主模型生成。
+                        if (!usePlanner) emit(AgentEvent.Text(delta.text))
                     }
                     is ChatDelta.Reasoning -> {
                         reasoning.append(delta.text)
-                        emit(AgentEvent.Reasoning(delta.text))
+                        if (!usePlanner) emit(AgentEvent.Reasoning(delta.text))
                     }
                     is ChatDelta.ToolCalls -> requested = delta.calls
                     is ChatDelta.Usage -> usage.accept(delta)
                 }
             }
-            cumulativeTokens += roundTokenUsage(usage, history, toolsForRound)
+            cumulativeTokens += roundTokenUsage(usage, activeHistory, toolsForRound)
 
             validateContext()
+
+            if (usePlanner) {
+                val realCalls = requested.filter { it.name != NO_TOOLS_NEEDED }
+                if (realCalls.isNotEmpty()) {
+                    persistAssistant(
+                        conversationId = conversationId,
+                        content = "",
+                        toolCalls = realCalls,
+                        reasoning = "",
+                        clientRoundId = roundId,
+                        usage = usage
+                    )?.let { message -> emit(AgentEvent.RoundCommitted(message)) }
+                    history.add(ChatMessage(ChatRole.ASSISTANT, "", toolCalls = realCalls))
+                    executeAndRecordTools(conversationId, realCalls, byName, failedCalls, history)
+                }
+                // 终止工具、纯文字或空回复都结束工具阶段；文字丢弃，交给主模型作答。
+                if (realCalls.isEmpty() || realCalls.size != requested.size) planning = false
+                return@repeat
+            }
 
             if (requested.isEmpty()) {
                 val reply = text.toString()
@@ -289,10 +405,13 @@ class AgentLoop @Inject constructor(
                 return@flow
             }
 
-            if (budgetReached || lastRound) {
+            if (budgetReached || lastRound || !keepToolsForAnswer) {
                 // 无工具轮次仍要求调用工具（少数模型可能如此）：不执行，提示并结束，避免留下无结果的调用。
-                val notice = if (budgetReached) "（已达到本次提问的 token 预算，已基于现有资料作答）"
-                    else "（已达到单轮工具调用上限，回复基于目前掌握的信息）"
+                val notice = when {
+                    budgetReached -> "（已达到本次提问的 token 预算，已基于现有资料作答）"
+                    lastRound -> "（已达到单轮工具调用上限，回复基于目前掌握的信息）"
+                    else -> "（本轮回答不提供工具，已基于现有资料作答）"
+                }
                 val reply = buildString {
                     if (text.isNotBlank()) append(text).append("\n\n")
                     append(notice)
@@ -323,22 +442,51 @@ class AgentLoop @Inject constructor(
             history.add(ChatMessage(ChatRole.ASSISTANT, text.toString(), toolCalls = requested))
 
             // 互不依赖的只读调用并发执行；落库与写回历史仍按模型给出的调用顺序。
-            val results = executeTools(requested, byName, failedCalls)
-            requested.forEachIndexed { index, call ->
-                val result = results[index]
-                val toolCompletedAt = System.currentTimeMillis()
-                chatDao.insertMessage(
-                    MessageEntity(
-                        conversationId = conversationId,
-                        role = ChatRole.TOOL.wire,
-                        content = result.content,
-                        toolCallId = call.id,
-                        createdAt = toolCompletedAt
-                    )
+            executeAndRecordTools(conversationId, requested, byName, failedCalls, history)
+        }
+    }
+
+    /** 互不依赖的只读调用并发执行；落库与写回历史仍按模型给出的调用顺序。 */
+    private suspend fun FlowCollector<AgentEvent>.executeAndRecordTools(
+        conversationId: Long,
+        calls: List<ToolCall>,
+        byName: Map<String, AgentTool>,
+        failedCalls: MutableSet<String>,
+        history: MutableList<ChatMessage>
+    ) {
+        val results = executeTools(calls, byName, failedCalls)
+        calls.forEachIndexed { index, call ->
+            val result = results[index]
+            val toolCompletedAt = System.currentTimeMillis()
+            chatDao.insertMessage(
+                MessageEntity(
+                    conversationId = conversationId,
+                    role = ChatRole.TOOL.wire,
+                    content = result.content,
+                    toolCallId = call.id,
+                    createdAt = toolCompletedAt
                 )
-                chatDao.touchConversation(conversationId, toolCompletedAt)
-                history.add(ChatMessage(ChatRole.TOOL, result.content, toolCallId = call.id))
+            )
+            chatDao.touchConversation(conversationId, toolCompletedAt)
+            history.add(ChatMessage(ChatRole.TOOL, result.content, toolCallId = call.id))
+        }
+    }
+
+    /**
+     * 工具模型只看规划器提示词：用一段不含回答/引用规则的 system 替换主系统提示词，
+     * 防止它按伴读回答提示词写正文；没有专用提示词时退回主提示词并追加规划指令。
+     */
+    private fun plannerRequestHistory(
+        history: List<ChatMessage>,
+        plannerSystem: String
+    ): List<ChatMessage> {
+        val index = history.indexOfFirst { it.role == ChatRole.SYSTEM }
+        return if (index >= 0) {
+            history.mapIndexed { i, message ->
+                if (i == index) ChatMessage(ChatRole.SYSTEM, plannerSystem) else message
             }
+        } else {
+            listOf(ChatMessage(ChatRole.SYSTEM, plannerSystem)) + history
         }
     }
 
@@ -616,6 +764,17 @@ class AgentLoop @Inject constructor(
 
     private companion object {
         const val MAX_ROUNDS = 8
+        const val NO_TOOLS_NEEDED = "no_tools_needed"
+        val NO_TOOLS_NEEDED_SPEC = ToolSpec(
+            name = NO_TOOLS_NEEDED,
+            description = "现有信息已足够回答、无需再调用任何工具时调用本工具；不要输出文字回答。",
+            parameters = buildJsonObject {
+                put("type", "object")
+                putJsonObject("properties") {}
+            }
+        )
+        const val PLANNER_FALLBACK_INSTRUCTION =
+            "你只负责决定是否调用工具收集回答用户问题所需的资料，不要输出面向用户的回答；无需工具时调用 no_tools_needed 结束。"
         const val INTERRUPTED_TOOL_RESULT = "（这次工具调用被中断，没有结果）"
         const val DETACHED_MAX_ROUNDS = 3
         const val WINDOW_MESSAGES = 20

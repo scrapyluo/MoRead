@@ -8,6 +8,7 @@ import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.BorderColor
 import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.BubbleChart
+import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Image
@@ -263,6 +264,14 @@ fun ChatDisplaySettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel) 
                     subtitle = stringResource(R.string.settings_cost_fold_summary),
                     checked = cost.foldOldToolResults,
                     onCheckedChange = viewModel::setCompanionFoldOldToolResults
+                )
+                MoReadRowDivider()
+                MoReadSwitchRow(
+                    icon = Icons.Outlined.Build,
+                    title = stringResource(R.string.settings_cost_answer_tools_title),
+                    subtitle = stringResource(R.string.settings_cost_answer_tools_summary),
+                    checked = cost.keepToolsOnAnswerRound,
+                    onCheckedChange = viewModel::setCompanionKeepToolsOnAnswerRound
                 )
             }
         }

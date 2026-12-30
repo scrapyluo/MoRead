@@ -458,6 +458,21 @@ class CompanionContextBuilderTest {
         assertFalse(prompt.contains("【长期记忆】"))
     }
 
+    @Test
+    fun toolPlannerPromptOnlyCarriesPlanningInstructionProgressAndCoverage() {
+        val prompt = CompanionContextBuilder.toolPlannerPrompt(progress, readingScope)
+
+        assertTrue(prompt.contains("你是伴读检索规划器"))
+        assertTrue(prompt.contains("no_tools_needed"))
+        assertTrue(prompt.contains("《长安十二时辰》"))
+        assertTrue(prompt.contains("【可检索范围】工具可检索/读取第 1–12 章"))
+        assertFalse(prompt.contains("你是「"))
+        assertFalse(prompt.contains("【示例对话】"))
+        assertFalse(prompt.contains("〔原文"))
+        assertFalse(prompt.contains("回答使用简体中文"))
+        assertFalse(prompt.contains("【长期记忆】"))
+    }
+
     /** 形态说明与人设同级：预算再紧也不能裁，否则开关会时灵时不灵。 */
     @Test
     fun conversationShapeSurvivesBudgetPressure() {

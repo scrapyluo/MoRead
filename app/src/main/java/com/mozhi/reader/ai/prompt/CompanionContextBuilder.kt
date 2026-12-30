@@ -80,23 +80,7 @@ class CompanionContextBuilder @Inject constructor(
         conversationShape: ConversationShape = ConversationShape(),
         budgetChars: Int = DEFAULT_BUDGET_CHARS
     ): String {
-        val progress = bookId?.let { id ->
-            libraryRepository.getBook(id)?.let { book ->
-                val current = libraryRepository.getChapter(id, book.lastReadChapterIndex)
-                BookProgress(
-                    title = book.title,
-                    author = book.author,
-                    totalChapters = book.totalChapters,
-                    currentChapterIndex = book.lastReadChapterIndex,
-                    currentChapterTitle = current?.title,
-                    previousChapterTitle = book.lastReadChapterIndex.takeIf { it > 0 }
-                        ?.let { libraryRepository.getChapterTitle(id, it - 1) },
-                    currentChapterProgressPercent = current?.charCount
-                        ?.takeIf { it > 0 }
-                        ?.let { total -> (book.lastReadCharOffset.coerceIn(0, total) * 100 / total) }
-                )
-            }
-        }
+        val progress = progressFor(bookId)
         val promptAnnotations = if (bookId != null && progress != null) {
             formatPromptAnnotations(annotationRepository.getForChapter(bookId, progress.currentChapterIndex)
                 .filter { com.mozhi.reader.core.retrieval.AnnotationVisibility.isVisible(it, readingScope) })
@@ -146,6 +130,28 @@ class CompanionContextBuilder @Inject constructor(
             loreTrigger = listOfNotNull(scene, memoryQuery).joinToString("\n"),
             budgetChars = budgetChars
         )
+    }
+
+    /** 工具轮规划器的系统提示词（不含人设/回答/引用规则）。 */
+    suspend fun buildToolPlannerPrompt(bookId: Long?, readingScope: ReadingScope): String =
+        toolPlannerPrompt(progressFor(bookId), readingScope)
+
+    private suspend fun progressFor(bookId: Long?): BookProgress? = bookId?.let { id ->
+        libraryRepository.getBook(id)?.let { book ->
+            val current = libraryRepository.getChapter(id, book.lastReadChapterIndex)
+            BookProgress(
+                title = book.title,
+                author = book.author,
+                totalChapters = book.totalChapters,
+                currentChapterIndex = book.lastReadChapterIndex,
+                currentChapterTitle = current?.title,
+                previousChapterTitle = book.lastReadChapterIndex.takeIf { it > 0 }
+                    ?.let { libraryRepository.getChapterTitle(id, it - 1) },
+                currentChapterProgressPercent = current?.charCount
+                    ?.takeIf { it > 0 }
+                    ?.let { total -> (book.lastReadCharOffset.coerceIn(0, total) * 100 / total) }
+            )
+        }
     }
 
     /** 记忆是增益项：embedding 未配置、检索失败一律静默降级为空。 */
@@ -249,6 +255,18 @@ class CompanionContextBuilder @Inject constructor(
                 }
             }
             return render()
+        }
+
+        /**
+         * 工具轮规划器提示词：只含规划指令、书籍进度与可检索范围，不含人设、记忆、
+         * 回答规则与引用规则，让便宜的工具模型只决定调用哪些工具，而不是写面向用户的回答。
+         */
+        fun toolPlannerPrompt(progress: BookProgress?, readingScope: ReadingScope): String = buildString {
+            append("你是伴读检索规划器。你只负责决定调用哪些工具来收集回答用户问题所需的资料，不负责回答用户问题。")
+            append("禁止输出面向用户的回答、解释、总结或任何非工具调用文字；如果不需要工具或现有信息已足够，调用 no_tools_needed 工具结束（若无法调用工具则只回复「无需工具」）。")
+            append("不要重复已经成功且结果未变的调用；不要调用与问题无关的写笔记/批注/生图/语音工具。")
+            progressBlock(progress)?.let { append("\n\n").append(it) }
+            coverageBlock(progress, readingScope)?.let { append("\n\n").append(it) }
         }
 
         /**

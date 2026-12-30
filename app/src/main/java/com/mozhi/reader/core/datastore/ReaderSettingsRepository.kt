@@ -1193,14 +1193,15 @@ class ReaderSettingsRepository @Inject constructor(
         dataStore.edit { it[Keys.CompanionTokenUsage] = value }
     }
 
-    /** 伴读成本控制：工具轮数、单次提问 token 预算、是否折叠较早提问的工具结果。 */
+    /** 伴读成本控制：工具轮数、单次提问 token 预算、是否折叠较早提问的工具结果、回答轮工具兜底。 */
     val companionCostSettings: Flow<CompanionCostSettings> = dataStore.data.map { preferences ->
         CompanionCostSettings(
             maxToolRounds = (preferences[Keys.CompanionMaxToolRounds]
                 ?: CompanionCostSettings.DEFAULT_MAX_TOOL_ROUNDS)
                 .coerceIn(1, CompanionCostSettings.MAX_TOOL_ROUNDS),
             tokenBudget = (preferences[Keys.CompanionTokenBudget] ?: 0).coerceAtLeast(0),
-            foldOldToolResults = preferences[Keys.CompanionFoldOldToolResults] ?: true
+            foldOldToolResults = preferences[Keys.CompanionFoldOldToolResults] ?: true,
+            keepToolsOnAnswerRound = preferences[Keys.CompanionKeepToolsOnAnswerRound] ?: true
         )
     }
 
@@ -1216,6 +1217,10 @@ class ReaderSettingsRepository @Inject constructor(
 
     suspend fun setCompanionFoldOldToolResults(value: Boolean) {
         dataStore.edit { it[Keys.CompanionFoldOldToolResults] = value }
+    }
+
+    suspend fun setCompanionKeepToolsOnAnswerRound(value: Boolean) {
+        dataStore.edit { it[Keys.CompanionKeepToolsOnAnswerRound] = value }
     }
 
     val stageSettings: Flow<StageSettings> =
@@ -1492,6 +1497,7 @@ class ReaderSettingsRepository @Inject constructor(
         val CompanionMaxToolRounds = intPreferencesKey("companion_max_tool_rounds")
         val CompanionTokenBudget = intPreferencesKey("companion_token_budget")
         val CompanionFoldOldToolResults = booleanPreferencesKey("companion_fold_old_tool_results")
+        val CompanionKeepToolsOnAnswerRound = booleanPreferencesKey("companion_keep_tools_on_answer_round")
         val CompanionProcessDisplay = stringPreferencesKey("companion_process_display")
         val StageSettings = stringPreferencesKey("stage_settings")
         val CompanionGenUi = stringPreferencesKey("companion_genui")
