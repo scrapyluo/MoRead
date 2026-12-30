@@ -34,7 +34,8 @@ internal class GrepBookTool(
             "用于出现几次、定位原文、列出匹配；不做错字/同义/语义匹配，情节描述或错名请用 search_book。" +
             "完整扫描计数不受 max_samples 限制；partial 只提供下界，只有 complete 且 count=0 才表示该字面串未出现。" +
             "零命中不证明事件不存在，字面次数不等于人物出场/事件数量。source_ref 配合原始 matched_text 可用于 add_annotation。" +
-            "可用 from_chapter/to_chapter 限定章节；计数只针对返回的实际范围，不能当作全书次数。" +
+            "可用 from_chapter/to_chapter 限定章节；省略 from_chapter/to_chapter 即扫描全部可检索范围，无需先调用 get_reading_progress 确认范围，也不必为了确认范围而填写默认值；只有确实要限定某几章时才传。" +
+            "计数只针对返回的实际范围，不能当作全书次数。" +
             "翻页只使用最近一次成功结果返回的 next_cursor（原样回传，不要带空白/换行，不要把 source_ref 当 cursor）；" +
             "新查询/新问题不要传 cursor，也不要复用历史结果里的 next_cursor；cursor 可选，不翻页时请省略而不是传空字符串。" +
             "游标固定内容版本和范围；继续时保留 pattern/normalize/context_chars，章节参数保留原值或省略，范围增长不扩大旧查询，缩小或内容变化则失效。",
@@ -49,8 +50,8 @@ internal class GrepBookTool(
                 }
                 putJsonObject("context_chars") { put("type", "integer"); put("description", "每侧上下文 UTF-16 长度，默认 80，上限 300") }
                 putJsonObject("max_samples") { put("type", "integer"); put("description", "单页样本上限，默认 20，1-50；另有输出体积上限，不限制总计数") }
-                putJsonObject("from_chapter") { put("type", "integer"); put("description", "起始章节号（从 1 开始），默认第 1 章") }
-                putJsonObject("to_chapter") { put("type", "integer"); put("description", "结束章节号（包含），默认可读末章；只查某一章时两端填写同一章号") }
+                putJsonObject("from_chapter") { put("type", "integer"); put("description", "起始章节号（从 1 开始）；省略为第 1 章，覆盖全部可检索范围，通常无需填写") }
+                putJsonObject("to_chapter") { put("type", "integer"); put("description", "结束章节号（包含）；省略为可读末章（受阅读水位限制，即覆盖全部可检索范围），通常无需填写；只查某一章时两端填写同一章号") }
                 putJsonObject("cursor") { put("type", "string"); put("description", "可选；仅用于延续最近一次成功查询的下一页，原样回传其 next_cursor。新查询/新问题请省略（不要传空字符串，不要复用历史或其它结果里的 next_cursor）") }
             }
             putJsonArray("required") { add("pattern") }

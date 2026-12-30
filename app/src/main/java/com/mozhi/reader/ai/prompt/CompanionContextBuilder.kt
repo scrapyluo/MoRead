@@ -206,6 +206,7 @@ class CompanionContextBuilder @Inject constructor(
                 userMaskBlock(userMask),
                 progressBlock(progress),
                 spoilerBlock(progress, readingScope),
+                coverageBlock(progress, readingScope),
                 // 形态说明和人设同属「怎么说话」，永不参与预算裁剪——
                 // 裁掉它模型就会写回长段落，用户看到的是开关时灵时不灵。
                 conversationShapeBlock(conversationShape, progress),
@@ -224,6 +225,7 @@ class CompanionContextBuilder @Inject constructor(
                     append("只有 grep_book 的 complete/exact 才能报告确切次数；partial 只是下界，字面次数不等于事件数量。")
                     append("检索候选是待核验的证据，不表示问题前提已被证实；无候选或零字面命中也不能证明事件不存在。")
                     append("\n互不依赖的多个查询（例如同时查两个人物，或检索与读目录）请在同一轮里一起发起工具调用，它们会并行执行；需要前一步结果才能决定的查询再分轮。")
+                    append("\n判断可检索范围不必先调用 get_reading_progress；仅当用户询问阅读统计、书籍信息或已有笔记/划线/梗概时才调用它。")
                 }
             }
             var memoryBlock = memoryBlock(memories)
@@ -343,6 +345,30 @@ class CompanionContextBuilder @Inject constructor(
             readingScope: ReadingScope
         ): String? = progress?.takeUnless { readingScope.isWholeBook }?.let {
             "【防剧透铁律】仅讨论用户已读水位内的内容（最远第 ${readingScope.maxChapterIndex + 1} 章，章内字符 ${readingScope.maxCharOffset}），不得透露或暗示后续情节。"
+        }
+
+        /**
+         * 把「工具实际能访问的范围」直接写进提示词，省得模型为了确认范围先调用
+         * get_reading_progress，或给 grep_book 显式填一遍默认的 from/to。
+         */
+        private fun coverageBlock(
+            progress: BookProgress?,
+            readingScope: ReadingScope
+        ): String? {
+            if (progress == null || progress.totalChapters <= 0) return null
+            return if (readingScope.isWholeBook) {
+                "【可检索范围】防剧透已关闭，全书第 1–${progress.totalChapters} 章均可检索与读取；" +
+                    "search_book/grep_book/count_mentions 省略 from_chapter/to_chapter 即覆盖全书，无需先调用 get_reading_progress；" +
+                    "read_book_section 需明确 from_chapter。"
+            } else {
+                val last = readingScope.clampLastChapter(progress.totalChapters) + 1
+                val limit = readingScope.maxCharOffset
+                val charNote = if (limit == Int.MAX_VALUE) "" else "（第 $last 章仅前 $limit 字符，超出会被强制截断）"
+                "【可检索范围】工具可检索/读取第 1–$last 章$charNote；" +
+                    "search_book/grep_book/count_mentions 省略 from_chapter/to_chapter 即覆盖全部可检索范围，" +
+                    "无需先调用 get_reading_progress 确认，也不必显式填写默认值；只有确实要限定某几章时才传；" +
+                    "read_book_section 仍需明确 from_chapter。"
+            }
         }
 
         /**

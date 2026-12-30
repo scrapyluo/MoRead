@@ -233,14 +233,15 @@ internal class SearchBookTool(
             "返回待核验的相关证据，不验证问题前提、不承诺穷举；BM25 是词项相关而非整串命中。" +
             "纯数字、已知引文的精确定位和字面计数优先用 grep_book；明确章节概括用 read_book_section。" +
             "可用 from_chapter/to_chapter 限定章节；只查某一章时两端填同一章号，实际范围仍受阅读水位限制。" +
+            "省略 from_chapter/to_chapter 即覆盖全部可检索范围，无需先调用 get_reading_progress 确认范围，也不必为了确认范围而填写默认值。" +
             "无候选不证明事实不存在，排名不是事实成立概率。不能凭 top-k 或关键词数量声称列全所有事件。",
         parameters = buildJsonObject {
             put("type", "object")
             putJsonObject("properties") {
                 putJsonObject("query") { put("type", "string"); put("description", "用自然语言描述人物、场景或情节，最多 512 字符") }
                 putJsonObject("top_k") { put("type", "integer"); put("description", "候选片段数，1-8，默认 5") }
-                putJsonObject("from_chapter") { put("type", "integer"); put("description", "起始章节号（从 1 开始），默认第 1 章") }
-                putJsonObject("to_chapter") { put("type", "integer"); put("description", "结束章节号（包含），默认可读末章；超出阅读进度会截断") }
+                putJsonObject("from_chapter") { put("type", "integer"); put("description", "起始章节号（从 1 开始）；省略为第 1 章，覆盖全部可检索范围，通常无需填写") }
+                putJsonObject("to_chapter") { put("type", "integer"); put("description", "结束章节号（包含）；省略为可读末章（即覆盖全部可检索范围），通常无需填写；超出阅读进度会截断") }
                 putJsonObject("sort") {
                     put("type", "string")
                     putJsonArray("enum") { add(JsonPrimitive("chapter")); add(JsonPrimitive("relevance")) }

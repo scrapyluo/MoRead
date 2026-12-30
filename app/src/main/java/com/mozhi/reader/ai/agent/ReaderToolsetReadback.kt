@@ -122,7 +122,12 @@ internal fun formatProgressOverview(
     append("｜书签 ").append(overview.bookmarkCount).append(" 个。")
 
     if (!readingScope.isWholeBook && currentNumber > 0) {
-        append("\n用户尚未读到第 ").append(currentNumber)
+        val readableLast = readingScope.clampLastChapter(book.totalChapters) + 1
+        append("\n当前可检索范围到第 ").append(readableLast).append(" 章")
+        if (readingScope.maxCharOffset != Int.MAX_VALUE) {
+            append("（该章仅前 ").append(readingScope.maxCharOffset).append(" 字符）")
+        }
+        append("；尚未读到第 ").append(readableLast)
             .append(" 章之后的内容，回答不要涉及后续剧情。")
     }
 }

@@ -262,8 +262,8 @@ internal class CountMentionsTool(
                         putJsonArray("required") { add("name") }
                     }
                 }
-                putJsonObject("from_chapter") { put("type", "integer"); put("description", "起始章节号（从 1 开始）") }
-                putJsonObject("to_chapter") { put("type", "integer"); put("description", "结束章节号（包含），默认可读末章") }
+                putJsonObject("from_chapter") { put("type", "integer"); put("description", "起始章节号（从 1 开始）；省略为第 1 章，覆盖全部可检索范围，通常无需填写") }
+                putJsonObject("to_chapter") { put("type", "integer"); put("description", "结束章节号（包含）；省略为可读末章（即覆盖全部可检索范围），通常无需填写") }
                 putJsonObject("bucket") { put("type", "integer"); put("description", "每几章合并为一组，默认按章数自动选择，保证不超过 50 组") }
             }
             putJsonArray("required") { add("terms") }

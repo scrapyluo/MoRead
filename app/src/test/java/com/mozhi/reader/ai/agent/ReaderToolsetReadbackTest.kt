@@ -45,6 +45,37 @@ class ReaderToolsetReadbackTest {
     }
 
     @Test
+    fun `progress overview reports spoiler watermark instead of last read position`() {
+        val book = book(total = 5, current = 0, offset = 20, lastReadAt = 1_000).copy(
+            maxReachedChapterIndex = 3,
+            maxReachedCharOffset = 500
+        )
+        val text = formatProgressOverview(
+            ProgressOverview(
+                book = book,
+                currentChapter = chapter(0, "当前章", 100),
+                previousChapter = null,
+                nextChapter = chapter(1, "下一章", 100),
+                totalCharacters = 500,
+                charactersBeforeCurrent = 0,
+                tags = emptyList(),
+                readingDays = emptyList(),
+                noteCount = 0,
+                plotSummaries = emptyList(),
+                annotationCount = 0,
+                currentChapterAnnotationCount = 0,
+                bookmarkCount = 0
+            ),
+            readingScope = ReadingScope.uptoProgress(book),
+            nowMillis = 1_000
+        )
+
+        assertTrue(text.contains("当前可检索范围到第 4 章（该章仅前 500 字符）"))
+        assertTrue(text.contains("尚未读到第 4 章之后的内容"))
+        assertFalse(text.contains("尚未读到第 1 章之后"))
+    }
+
+    @Test
     fun `chapter outline renders volumes and hides unread titles`() {
         val book = book(total = 4, current = 1, offset = 10, lastReadAt = 1)
         val chapters = (0..3).map { chapter(it, "章节${it + 1}", 1200) }

@@ -223,7 +223,7 @@ private class GetReadingProgressTool(
 
     override val spec: ToolSpec = ToolSpec(
         name = "get_reading_progress",
-        description = "获取当前书籍、阅读进度、阅读统计及已有笔记/批注/书签概况；回答与进度、章节范围或存量素材相关的问题前应先调用。",
+        description = "获取当前书籍信息、阅读统计（总字数、阅读天数与时长、全书进度）及已有笔记/批注/书签/剧情梗概概况；仅当用户询问阅读统计、书籍信息或已保存素材时调用。当前章节与可检索范围已在系统提示词中给出，为解释引文、概括章节或检索原文而确认范围时无需调用本工具。",
         parameters = buildJsonObject {
             put("type", "object")
             putJsonObject("properties") {}

@@ -95,6 +95,22 @@ class CompanionContextBuilderTest {
 
         assertFalse(prompt.contains("【防剧透铁律】"))
         assertTrue(prompt.contains("当前读到第 12 章"))
+        assertTrue(prompt.contains("【可检索范围】防剧透已关闭，全书第 1–48 章均可检索与读取"))
+    }
+
+    @Test
+    fun coverageBlockStatesExactRangeAndOmittingChapterBounds() {
+        val prompt = CompanionContextBuilder.assemble(
+            readingScope = readingScope,
+            persona = null,
+            progress = progress,
+            scene = null,
+            memories = emptyList()
+        )
+        assertTrue(prompt.contains("【可检索范围】工具可检索/读取第 1–12 章（第 12 章仅前 345 字符，超出会被强制截断）"))
+        assertTrue(prompt.contains("省略 from_chapter/to_chapter 即覆盖全部可检索范围"))
+        assertTrue(prompt.contains("无需先调用 get_reading_progress 确认"))
+        assertTrue(prompt.contains("判断可检索范围不必先调用 get_reading_progress"))
     }
 
     @Test
@@ -134,7 +150,7 @@ class CompanionContextBuilderTest {
             scene = "景".repeat(600),
             memories = emptyList(),
             annotations = annotations,
-            budgetChars = 720
+            budgetChars = 1_000
         )
         assertFalse(tight.contains("【用户划线】"))
         assertTrue(tight.contains("【当前场景】"))
@@ -150,6 +166,7 @@ class CompanionContextBuilderTest {
             memories = emptyList()
         )
         assertFalse(prompt.contains("防剧透"))
+        assertFalse(prompt.contains("【可检索范围】"))
         assertFalse(prompt.contains("正在阅读"))
         assertTrue(prompt.contains("回答使用简体中文。"))
     }
