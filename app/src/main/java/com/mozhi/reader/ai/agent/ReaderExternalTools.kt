@@ -20,7 +20,8 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
 internal class WebScrapeTool(
-    private val service: WebSearchService
+    private val service: WebSearchService,
+    private val citeSources: Boolean = true
 ) : AgentTool {
     override val displayName: String = "抓取网页正文"
 
@@ -50,7 +51,7 @@ internal class WebScrapeTool(
             return ToolResult.Failure("WEB_SCRAPE_FAILED", error.message ?: "网页抓取失败", error)
         }
         return ToolResult.Success(buildString {
-            append("网页正文（回答中用到时，在该句末写〔来源 完整网址〕标注）：\n")
+            append(if (citeSources) "网页正文（回答中用到时，在该句末写〔来源 完整网址〕标注）：\n" else "网页正文（不要附加来源标注）：\n")
             append("标题：").append(result.title).append('\n')
             append("来源：").append(result.url).append("\n\n")
             append(result.content)
@@ -59,7 +60,8 @@ internal class WebScrapeTool(
 }
 
 internal class WebSearchTool(
-    private val service: WebSearchService
+    private val service: WebSearchService,
+    private val citeSources: Boolean = true
 ) : AgentTool {
     override val displayName: String = "搜索互联网"
 
@@ -95,7 +97,7 @@ internal class WebSearchTool(
         }
         if (results.isEmpty()) return ToolResult.Success("没有找到与「$query」相关的网页结果。")
         return ToolResult.Success(buildString {
-            append("互联网搜索结果（回答中用到某条结果时，在该句末写〔来源 完整网址〕标注，不要另列网址）：\n")
+            append(if (citeSources) "互联网搜索结果（回答中用到某条结果时，在该句末写〔来源 完整网址〕标注，不要另列网址）：\n" else "互联网搜索结果（不要附加来源标注）：\n")
             results.forEachIndexed { index, result ->
                 append("\n[").append(index + 1).append("] ").append(result.title)
                 append("\n").append(result.url)

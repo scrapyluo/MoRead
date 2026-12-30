@@ -229,6 +229,18 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { readerSettingsRepository.setCompanionGenUi(value) }
     }
 
+    /** 伴读回复里的引用标记开关；独立成流，同 [genUiSettings]。 */
+    val citationSettings: StateFlow<com.mozhi.reader.core.datastore.CompanionCitationSettings> =
+        readerSettingsRepository.companionCitations.stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            com.mozhi.reader.core.datastore.CompanionCitationSettings()
+        )
+
+    fun setCompanionCitations(value: com.mozhi.reader.core.datastore.CompanionCitationSettings) {
+        viewModelScope.launch { readerSettingsRepository.setCompanionCitations(value) }
+    }
+
     /** 阅读页伴读悬浮球；同 [genUiSettings] 独立成流。 */
     val companionOrbVisible: StateFlow<Boolean> =
         readerSettingsRepository.companionOrbVisible.stateIn(viewModelScope, SharingStarted.Eagerly, true)

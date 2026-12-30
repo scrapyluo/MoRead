@@ -1148,6 +1148,24 @@ class ReaderSettingsRepository @Inject constructor(
         dataStore.edit { it[Keys.CompanionCrossBookChatSearch] = value }
     }
 
+    /**
+     * 伴读回复里的引用标记开关。模型输出的引文与网址会占输出 token，默认都关；
+     * 关着时提示词不再要求输出标记，历史消息里的标记仍照常解析与展示。
+     */
+    val companionCitations: Flow<CompanionCitationSettings> = dataStore.data.map { preferences ->
+        CompanionCitationSettings(
+            quoteCitations = preferences[Keys.CompanionQuoteCitations] ?: false,
+            webSourceCitations = preferences[Keys.CompanionWebSourceCitations] ?: false
+        )
+    }.distinctUntilChanged()
+
+    suspend fun setCompanionCitations(value: CompanionCitationSettings) {
+        dataStore.edit {
+            it[Keys.CompanionQuoteCitations] = value.quoteCitations
+            it[Keys.CompanionWebSourceCitations] = value.webSourceCitations
+        }
+    }
+
     /** 显示 AI 批注：关闭后角色划线与评论小点不再渲染，书籍详情仍可回顾。默认开。 */
     val showAiAnnotations: Flow<Boolean> =
         dataStore.data.map { it[Keys.ShowAiAnnotations] ?: true }
@@ -1502,6 +1520,8 @@ class ReaderSettingsRepository @Inject constructor(
         val StageSettings = stringPreferencesKey("stage_settings")
         val CompanionGenUi = stringPreferencesKey("companion_genui")
         val CompanionSpoilerProtection = booleanPreferencesKey("companion_spoiler_protection")
+        val CompanionQuoteCitations = booleanPreferencesKey("companion_quote_citations")
+        val CompanionWebSourceCitations = booleanPreferencesKey("companion_web_source_citations")
         val ShowAiAnnotations = booleanPreferencesKey("companion_show_ai_annotations")
         val CompanionOrbVisible = booleanPreferencesKey("companion_orb_visible")
         val CompanionLongTermMemory = booleanPreferencesKey("companion_long_term_memory")

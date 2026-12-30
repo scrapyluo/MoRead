@@ -84,6 +84,23 @@ class CompanionContextBuilderTest {
     }
 
     @Test
+    fun quoteCitationsOffOmitsCitationFormat() {
+        val prompt = CompanionContextBuilder.assemble(
+            readingScope = readingScope,
+            persona = null,
+            progress = progress,
+            scene = null,
+            memories = emptyList(),
+            quoteCitations = false
+        )
+        assertFalse(prompt.contains("〔原文"))
+        assertFalse(prompt.contains("逐字引文"))
+        // 其余检索规则不受影响。
+        assertTrue(prompt.contains("用 search_book"))
+        assertTrue(prompt.contains("用 grep_book"))
+    }
+
+    @Test
     fun wholeBookScopeRemovesSpoilerInstruction() {
         val prompt = CompanionContextBuilder.assemble(
             readingScope = ReadingScope.WholeBook,

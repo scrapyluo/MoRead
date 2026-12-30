@@ -1084,6 +1084,7 @@ class ReaderCompanionViewModel @Inject constructor(
                             selected - "generate_image"
                         }
                     }
+                    val citationSettings = settingsRepository.companionCitations.first()
                     val tools = readerToolset.forBook(
                         bookId = book,
                         personaId = persona.id,
@@ -1094,7 +1095,8 @@ class ReaderCompanionViewModel @Inject constructor(
                             longTermEnabled = memorySettings.longTermEnabled && persona.memoryEnabled,
                             crossBookChatSearch = memorySettings.crossBookChatSearchEnabled,
                             maskId = userMaskStore.activeMask()?.id ?: 0L
-                        )
+                        ),
+                        webSourceCitations = citationSettings.webSourceCitations
                     )
                     val genUiSettings = settingsRepository.companionGenUi.first()
                     refreshGenUiBookData(book)

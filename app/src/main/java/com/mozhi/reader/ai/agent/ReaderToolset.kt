@@ -66,7 +66,8 @@ class ReaderToolset @Inject constructor(
         enabledTools: Collection<String>? = null,
         readingScope: ReadingScope,
         memoryScope: MemoryScope = MemoryScope(),
-        buildMissingIndex: Boolean = true
+        buildMissingIndex: Boolean = true,
+        webSourceCitations: Boolean = true
     ): List<AgentTool> {
         val embedQuery: suspend (String) -> FloatArray = { query ->
             val resolved = clientFactory.get().forRole(ModelRole.EMBEDDING)
@@ -129,8 +130,8 @@ class ReaderToolset @Inject constructor(
             add(CreateChartTool())
             add(CreateDocumentTool())
             add(ReadBookSectionTool(libraryRepository, bookId, readingScope))
-            add(WebSearchTool(webSearchService))
-            add(WebScrapeTool(webSearchService))
+            add(WebSearchTool(webSearchService, citeSources = webSourceCitations))
+            add(WebScrapeTool(webSearchService, citeSources = webSourceCitations))
             if (personaId != null) {
                 if (memoryScope.longTermEnabled) {
                     add(

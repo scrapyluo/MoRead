@@ -10,8 +10,10 @@ import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.BubbleChart
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Search
@@ -171,6 +173,35 @@ fun ChatDisplaySettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel) 
                     checked = genUi.nightAdapt,
                     enabled = genUi.enabled,
                     onCheckedChange = { viewModel.setGenUiSettings(genUi.copy(nightAdapt = it)) }
+                )
+            }
+        }
+        item {
+            val citations by viewModel.citationSettings.collectAsStateWithLifecycle()
+            MoReadSection(
+                title = stringResource(R.string.settings_citations_title),
+                icon = Icons.Outlined.FormatQuote,
+                tone = SemanticSlot.AI,
+                footer = stringResource(R.string.settings_citations_summary)
+            ) {
+                MoReadSwitchRow(
+                    icon = Icons.Outlined.FormatQuote,
+                    title = stringResource(R.string.settings_quote_citations),
+                    subtitle = stringResource(R.string.settings_quote_citations_summary),
+                    checked = citations.quoteCitations,
+                    onCheckedChange = {
+                        viewModel.setCompanionCitations(citations.copy(quoteCitations = it))
+                    }
+                )
+                MoReadRowDivider()
+                MoReadSwitchRow(
+                    icon = Icons.Outlined.Language,
+                    title = stringResource(R.string.settings_web_source_citations),
+                    subtitle = stringResource(R.string.settings_web_source_citations_summary),
+                    checked = citations.webSourceCitations,
+                    onCheckedChange = {
+                        viewModel.setCompanionCitations(citations.copy(webSourceCitations = it))
+                    }
                 )
             }
         }

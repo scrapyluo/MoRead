@@ -89,6 +89,7 @@ class CompanionContextBuilder @Inject constructor(
         }
         val userMask = userMaskStore.activeMask()
         val memorySettings = settingsRepository.companionMemorySettings.first()
+        val citationSettings = settingsRepository.companionCitations.first()
         val memories = if (
             persona != null &&
             persona.memoryEnabled &&
@@ -126,6 +127,7 @@ class CompanionContextBuilder @Inject constructor(
                 .orEmpty(),
             readingScope = readingScope,
             conversationShape = conversationShape,
+            quoteCitations = citationSettings.quoteCitations,
             // 关键词触发的世界书条目拿「场景原文 + 用户最新输入」当命中材料。
             loreTrigger = listOfNotNull(scene, memoryQuery).joinToString("\n"),
             budgetChars = budgetChars
@@ -202,7 +204,8 @@ class CompanionContextBuilder @Inject constructor(
             readingScope: ReadingScope,
             conversationShape: ConversationShape = ConversationShape(),
             loreTrigger: String = "",
-            budgetChars: Int = DEFAULT_BUDGET_CHARS
+            budgetChars: Int = DEFAULT_BUDGET_CHARS,
+            quoteCitations: Boolean = true
         ): String {
             val genUiBlock = com.mozhi.reader.ai.genui.GenUiPrompt.section(conversationShape.genUi)
             val fixedBlocks = listOfNotNull(
@@ -223,10 +226,15 @@ class CompanionContextBuilder @Inject constructor(
             val closing = buildString {
                 append("回答使用简体中文。")
                 if (progress != null) {
-                    append("\n如需逐字引用书中原文，只能使用格式")
-                    append("〔原文 第N章〕「逐字引文」；")
-                    append("仅可标记从当前场景或书籍工具结果中逐字复制、确认存在的内容，")
-                    append("转述、概括、角色对白示例和普通强调不得使用此标记。")
+                    if (quoteCitations) {
+                        append("\n如需逐字引用书中原文，只能使用格式")
+                        append("〔原文 第N章〕「逐字引文」；")
+                        append("仅可标记从当前场景或书籍工具结果中逐字复制、确认存在的内容，")
+                        append("转述、概括、角色对白示例和普通强调不得使用此标记。")
+                    } else {
+                        // 历史消息里可能还有旧标记，明确禁一下，避免模型照抄格式白花输出 token。
+                        append("\n只输出正文，不要附加原文引用标记。")
+                    }
                     append("\n查人物、场景、错名或同义改述用 search_book；已知原文、数字串的定位与字面计数用 grep_book。")
                     append("只有 grep_book 的 complete/exact 才能报告确切次数；partial 只是下界，字面次数不等于事件数量。")
                     append("检索候选是待核验的证据，不表示问题前提已被证实；无候选或零字面命中也不能证明事件不存在。")

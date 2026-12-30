@@ -160,4 +160,11 @@ class LibraryCompanionToolsetTest {
         assertTrue(prompt.contains("propose_library_organization"))
         assertTrue(LibraryCompanionPrompt.build(null, null, emptyList()).contains("用户不需要先选书"))
     }
+
+    @Test
+    fun libraryPromptOmitsCitationFormatWhenDisabled() {
+        val scopes = listOf(LibraryBookScope(1, "甲", "rev", 0, 0))
+        assertTrue(LibraryCompanionPrompt.build(null, null, scopes).contains("〔书籍#ID"))
+        assertFalse(LibraryCompanionPrompt.build(null, null, scopes, quoteCitations = false).contains("〔书籍#"))
+    }
 }

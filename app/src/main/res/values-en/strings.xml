@@ -675,6 +675,12 @@
     <string name="settings_genui_style_house">MoRead</string>
     <string name="settings_genui_style_footer">Free: the model may design its own colors, fonts, shadows and motion; the app only keeps text readable and content inside the card. MoRead: built-in styles only.</string>
     <string name="settings_genui_night_adapt">Adapt panel colors at night</string>
+    <string name="settings_citations_title">Citations and sources</string>
+    <string name="settings_citations_summary">When off, the prompt no longer asks the model to output citation markers, saving output tokens. Footnotes in earlier messages stay visible.</string>
+    <string name="settings_quote_citations">Book quote footnotes</string>
+    <string name="settings_quote_citations_summary">The model outputs verbatim quotes with chapter numbers, and the app turns them into footnote cards that jump back to the book.</string>
+    <string name="settings_web_source_citations">Web source citations</string>
+    <string name="settings_web_source_citations_summary">The model outputs source URLs when using web results, and the app turns them into web footnote cards.</string>
     <string name="genui_copied">Copied</string>
     <string name="genui_open_url_title">Open external link?</string>
     <string name="genui_open_url_body">This opens a page on %1$s in your browser:

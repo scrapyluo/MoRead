@@ -670,6 +670,12 @@
     <string name="settings_genui_style_house">跟随墨知</string>
     <string name="settings_genui_style_footer">自由：模型可以自己设计颜色、字体、阴影与动效，应用只保证文字看得清、内容不出卡片；跟随墨知：只用应用自带的样式。</string>
     <string name="settings_genui_night_adapt">夜间自动调整互动卡片配色</string>
+    <string name="settings_citations_title">引用与来源</string>
+    <string name="settings_citations_summary">关闭后提示词不再要求模型输出引用标记，可省输出 token；历史消息里的脚注仍可查看。</string>
+    <string name="settings_quote_citations">原文引用脚注</string>
+    <string name="settings_quote_citations_summary">模型按格式输出原文引文与章节号，应用据此生成可跳到原文的脚注卡。</string>
+    <string name="settings_web_source_citations">网页来源标注</string>
+    <string name="settings_web_source_citations_summary">模型用到联网结果时输出来源网址，应用据此生成网页脚注卡。</string>
     <string name="genui_copied">已复制</string>
     <string name="genui_open_url_title">打开外部链接？</string>
     <string name="genui_open_url_body">将用浏览器打开 %1$s 上的页面：
