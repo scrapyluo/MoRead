@@ -8,11 +8,19 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.mikepenz.markdown.compose.components.MarkdownComponentModel
+import com.mikepenz.markdown.compose.components.markdownComponents
+import com.mikepenz.markdown.compose.elements.MarkdownTable
+import com.mikepenz.markdown.compose.elements.MarkdownTableRow
 import com.mikepenz.markdown.m3.Markdown
+import com.mikepenz.markdown.m3.elements.MarkdownCheckBox
 import com.mikepenz.markdown.m3.markdownColor
 import com.mikepenz.markdown.m3.markdownTypography
+import com.mikepenz.markdown.model.markdownDimens
 import com.mikepenz.markdown.model.parseMarkdown
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
@@ -56,14 +64,77 @@ internal fun AiRichText(
                     .toSpanStyle()
             )
         )
+    // 表格：库默认每格只排一行、超出打省略号，且按 160dp/列定宽（两列正好占满手机气泡，
+    // 略窄就横向滚动、左列被裁）。把每列最小宽度降到 80dp、内边距收窄，并让单元格
+    // 不限行数换行：常见两三列表格撑满可用宽度、文字完整显示；列再多才保留横向滚动。
+    val dimens = markdownDimens(tableCellWidth = 80.dp, tableCellPadding = 10.dp)
+    val components = remember {
+        markdownComponents(
+            checkbox = { MarkdownCheckBox(it.content, it.node, it.typography.text) },
+            table = { AiMarkdownTable(it) }
+        )
+    }
     if (parseSynchronously) {
         // Bounded, completed dictionary entries need their full height on the first frame:
         // an asynchronous empty/loading frame clamps a restored ScrollState back to zero.
         val parsed = remember(safeMarkdown) { parseMarkdown(safeMarkdown) }
-        Markdown(state = parsed, colors = colors, typography = typography, modifier = modifier)
+        Markdown(
+            state = parsed,
+            colors = colors,
+            typography = typography,
+            modifier = modifier,
+            dimens = dimens,
+            components = components
+        )
     } else {
-        Markdown(content = safeMarkdown, colors = colors, typography = typography, modifier = modifier)
+        Markdown(
+            content = safeMarkdown,
+            colors = colors,
+            typography = typography,
+            modifier = modifier,
+            dimens = dimens,
+            components = components
+        )
     }
+}
+
+/**
+ * 表格单元：库的 [MarkdownTableRow] 默认 `maxLines = 1` + 省略号，伴读回答里
+ * 「心理层次 | 具体表现」这类长句单元格只剩开头几个字。这里用 [MarkdownTable] 暴露的
+ * headerBlock / rowBlock 槽位换成不限行数的单元，文字在列宽内换行、整行随内容长高。
+ *
+ * 表头同样走 [MarkdownTableRow]（加粗 + rowIndex = 0）而不是库的 MarkdownTableHeader：
+ * 后者给行加了 `height(IntrinsicSize.Max)`，带权重的列在固有测量与实际测量之间会差 1px，
+ * 换行后的表头可能少算一行而被裁掉最后一行。
+ */
+@Composable
+private fun AiMarkdownTable(model: MarkdownComponentModel) {
+    MarkdownTable(
+        content = model.content,
+        node = model.node,
+        style = model.typography.table,
+        headerBlock = { content, header, tableWidth, style ->
+            MarkdownTableRow(
+                content = content,
+                header = header,
+                tableWidth = tableWidth,
+                style = style.copy(fontWeight = FontWeight.Bold),
+                rowIndex = 0,
+                maxLines = Int.MAX_VALUE,
+                overflow = TextOverflow.Clip
+            )
+        },
+        rowBlock = { content, row, tableWidth, style ->
+            MarkdownTableRow(
+                content = content,
+                header = row,
+                tableWidth = tableWidth,
+                style = style,
+                maxLines = Int.MAX_VALUE,
+                overflow = TextOverflow.Clip
+            )
+        }
+    )
 }
 
 /**
