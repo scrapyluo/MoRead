@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
 
@@ -62,6 +63,20 @@ enum class PromptCacheTtl(val wire: String) {
 }
 
 /**
+ * Claude 思考请求格式。旧模型用 `enabled + budget_tokens`；Claude 5 系要求
+ * `thinking.type=adaptive` 加顶层 `output_config.effort`。缺省时按模型名自动判断。
+ */
+enum class ClaudeThinkingMode(val wire: String) {
+    ENABLED("enabled"),
+    ADAPTIVE("adaptive");
+
+    companion object {
+        fun fromWire(value: String?): ClaudeThinkingMode? =
+            entries.firstOrNull { it.wire.equals(value, ignoreCase = true) }
+    }
+}
+
+/**
  * Per-request tuning, merged from the provider's `extraJson` and call-site needs.
  *
  * `extraJson` schema (all optional, unknown keys ignored):
@@ -69,6 +84,7 @@ enum class PromptCacheTtl(val wire: String) {
  * {
  *   "temperature": 0.7, "top_p": 0.9, "max_tokens": 2048,
  *   "reasoning": "low" | "medium" | "high",
+ *   "thinking_mode": "adaptive" | "enabled",
  *   "cache_prompt": true, "cache_ttl": "5m" | "1h",
  *   "headers": { "X-Custom": "v" },
  *   "body":    { "enable_thinking": false }
@@ -78,7 +94,8 @@ enum class PromptCacheTtl(val wire: String) {
  * (dialect-specific), which is how provider-specific switches stay usable without code changes.
  * `cache_prompt` (default true) marks the system prompt and tool list with Anthropic
  * `cache_control` breakpoints, `cache_ttl` picks their lifetime; other dialects cache
- * automatically and ignore both.
+ * automatically and ignore both. `thinking_mode` only applies to the Claude dialect and
+ * overrides the model-name auto detection for adaptive vs legacy thinking.
  */
 data class ChatOptions(
     val temperature: Float? = null,
@@ -88,7 +105,9 @@ data class ChatOptions(
     /** Anthropic prompt-cache lifetime; null disables the cache breakpoints. */
     val cacheTtl: PromptCacheTtl? = PromptCacheTtl.FIVE_MINUTES,
     val extraHeaders: Map<String, String> = emptyMap(),
-    val extraBody: JsonObject? = null
+    val extraBody: JsonObject? = null,
+    /** Claude only: null = auto by model name, otherwise force legacy or adaptive thinking. */
+    val claudeThinkingMode: ClaudeThinkingMode? = null
 ) {
     companion object {
         val Default = ChatOptions()
@@ -116,7 +135,11 @@ data class ChatOptions(
                         ?: PromptCacheTtl.FIVE_MINUTES
                 },
                 extraHeaders = headers,
-                extraBody = root["body"] as? JsonObject
+                extraBody = root["body"] as? JsonObject,
+                claudeThinkingMode = (root["thinking_mode"] as? JsonPrimitive)
+                    ?.takeIf { it.isString }
+                    ?.contentOrNull
+                    ?.let(ClaudeThinkingMode::fromWire)
             )
         }
     }

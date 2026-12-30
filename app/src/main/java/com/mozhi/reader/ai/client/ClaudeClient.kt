@@ -58,49 +58,86 @@ class ClaudeClient(
         options: ChatOptions
     ): Flow<ChatDelta> =
         callbackFlow {
-            val accumulator = ClaudeStreamAccumulator()
-            fun finish() {
+            var accumulator = ClaudeStreamAccumulator()
+            var source: EventSource? = null
+            var generation = 0
+            var adaptiveRetried = false
+
+            fun finish(expectedGeneration: Int) {
+                if (expectedGeneration != generation) return
                 val calls = accumulator.finish()
                 if (calls.isNotEmpty()) trySend(ChatDelta.ToolCalls(calls))
                 close()
             }
-            val source = EventSources.createFactory(streamingClient).newEventSource(
-                buildRequest(messages, tools, options, stream = true),
-                object : EventSourceListener() {
-                    override fun onEvent(
-                        eventSource: EventSource,
-                        id: String?,
-                        type: String?,
-                        data: String
-                    ) {
-                        parseChatUsage(data, ApiDialect.CLAUDE)?.let { trySend(it) }
-                        when (type) {
-                            "message_stop" -> finish()
-                            "error" -> close(
-                                AiClientException.Http(200, extractErrorMessage(data))
-                            )
-                            else -> accumulator.onEvent(type, data)?.let { trySend(it) }
+
+            fun start(forceAdaptive: Boolean) {
+                generation++
+                val currentGeneration = generation
+                source?.cancel()
+                accumulator = ClaudeStreamAccumulator()
+                val request = buildRequest(
+                    messages, tools, options, stream = true, forceAdaptive = forceAdaptive
+                )
+                val newSource = EventSources.createFactory(streamingClient).newEventSource(
+                    request,
+                    object : EventSourceListener() {
+                        override fun onEvent(
+                            eventSource: EventSource,
+                            id: String?,
+                            type: String?,
+                            data: String
+                        ) {
+                            if (currentGeneration != generation) return
+                            parseChatUsage(data, ApiDialect.CLAUDE)?.let { trySend(it) }
+                            when (type) {
+                                "message_stop" -> finish(currentGeneration)
+                                "error" -> close(
+                                    AiClientException.Http(200, extractErrorMessage(data))
+                                )
+                                else -> accumulator.onEvent(type, data)?.let { trySend(it) }
+                            }
+                        }
+
+                        override fun onClosed(eventSource: EventSource) {
+                            finish(currentGeneration)
+                        }
+
+                        override fun onFailure(
+                            eventSource: EventSource,
+                            t: Throwable?,
+                            response: Response?
+                        ) {
+                            if (currentGeneration != generation) return
+                            val failure = sseFailure(t, response)
+                            if (!adaptiveRetried && isAdaptiveThinkingRequired(failure, options)) {
+                                adaptiveRetried = true
+                                start(forceAdaptive = true)
+                            } else {
+                                close(failure)
+                            }
                         }
                     }
+                )
+                source = newSource
+            }
 
-                    override fun onClosed(eventSource: EventSource) {
-                        finish()
-                    }
-
-                    override fun onFailure(
-                        eventSource: EventSource,
-                        t: Throwable?,
-                        response: Response?
-                    ) {
-                        close(sseFailure(t, response))
-                    }
-                }
-            )
-            awaitClose { source.cancel() }
+            start(forceAdaptive = false)
+            awaitClose { source?.cancel() }
         }
 
     override suspend fun chat(messages: List<ChatMessage>, options: ChatOptions): String {
-        val body = execute(plainClient, buildRequest(messages, emptyList(), options, stream = false))
+        val body = try {
+            execute(plainClient, buildRequest(messages, emptyList(), options, stream = false))
+        } catch (error: AiClientException.Http) {
+            if (isAdaptiveThinkingRequired(error, options)) {
+                execute(
+                    plainClient,
+                    buildRequest(messages, emptyList(), options, stream = false, forceAdaptive = true)
+                )
+            } else {
+                throw error
+            }
+        }
         val response = AiJson.decodeFromString(MessagesResponse.serializer(), body)
         return response.content
             .filter { it.type == "text" }
@@ -113,22 +150,28 @@ class ClaudeClient(
     override suspend fun embed(texts: List<String>): List<FloatArray> =
         throw AiClientException.Unsupported("Claude 接口不提供 embedding，请为 Embedding 角色分配 OpenAI 兼容或 Gemini Provider")
 
-    private fun buildRequest(
+    internal fun buildPayload(
         messages: List<ChatMessage>,
         tools: List<ToolSpec>,
         options: ChatOptions,
-        stream: Boolean
-    ): Request {
+        stream: Boolean,
+        forceAdaptive: Boolean = false
+    ): JsonObject {
         val system = messages.filter { it.role == ChatRole.SYSTEM }
             .joinToString("\n\n") { it.content }
             .ifBlank { null }
-        val thinking = options.reasoning
-        val maxTokens = if (thinking != null) {
-            maxOf(options.maxTokens ?: DEFAULT_MAX_TOKENS, thinking.budgetTokens + THINKING_HEADROOM)
+        val reasoning = options.reasoning
+        val adaptive = reasoning != null && (
+            forceAdaptive ||
+                options.claudeThinkingMode == ClaudeThinkingMode.ADAPTIVE ||
+                (options.claudeThinkingMode == null && requiresAdaptiveThinking(model))
+            )
+        val maxTokens = if (reasoning != null) {
+            maxOf(options.maxTokens ?: DEFAULT_MAX_TOKENS, reasoning.budgetTokens + THINKING_HEADROOM)
         } else {
             options.maxTokens ?: DEFAULT_MAX_TOKENS
         }
-        val payload = buildJsonObject {
+        return buildJsonObject {
             put("model", model)
             put("max_tokens", maxTokens)
             put("stream", stream)
@@ -176,17 +219,32 @@ class ClaudeClient(
                     }
                 )
             }
-            if (thinking != null) {
-                // Extended thinking forbids temperature/top_p overrides and needs headroom.
-                putJsonObject("thinking") {
-                    put("type", "enabled")
-                    put("budget_tokens", thinking.budgetTokens)
+            if (reasoning != null) {
+                // 思考时不能带 temperature/top_p；Claude 5 系要求 adaptive + output_config.effort。
+                if (adaptive) {
+                    putJsonObject("thinking") { put("type", "adaptive") }
+                    putJsonObject("output_config") { put("effort", reasoning.wire) }
+                } else {
+                    putJsonObject("thinking") {
+                        put("type", "enabled")
+                        put("budget_tokens", reasoning.budgetTokens)
+                    }
                 }
             } else {
                 options.temperature?.let { put("temperature", it) }
                 options.topP?.let { put("top_p", it) }
             }
         }.mergeExtras(options.extraBody)
+    }
+
+    private fun buildRequest(
+        messages: List<ChatMessage>,
+        tools: List<ToolSpec>,
+        options: ChatOptions,
+        stream: Boolean,
+        forceAdaptive: Boolean = false
+    ): Request {
+        val payload = buildPayload(messages, tools, options, stream, forceAdaptive)
         return Request.Builder()
             .url(messagesUrl)
             .header("x-api-key", apiKey)
@@ -323,6 +381,22 @@ class ClaudeClient(
         const val THINKING_HEADROOM = 2048
     }
 }
+
+/**
+ * Claude 5 系（haiku-5-5 / sonnet-5-5 / opus-5-6 / fable-5-2 等）只接受 adaptive thinking；
+ * 4.x/3.x 仍用 enabled + budget_tokens。
+ */
+internal fun requiresAdaptiveThinking(model: String): Boolean {
+    val normalized = model.trim().lowercase().replace(Regex("\\s+"), "-")
+    return Regex("""claude-(?:haiku|sonnet|opus|fable)-5(?:[.\-]|$)""").containsMatchIn(normalized)
+}
+
+/** 400 且提示需要 adaptive thinking 时返回 true（调用方需配置了 reasoning 才可重试）。 */
+internal fun isAdaptiveThinkingRequired(error: Throwable, options: ChatOptions): Boolean =
+    options.reasoning != null &&
+        error is AiClientException.Http &&
+        error.code == 400 &&
+        error.message?.contains("adaptive thinking", ignoreCase = true) == true
 
 /** Parses a tool call's raw argument string back into the JSON object Anthropic expects. */
 internal fun ToolCall.argumentsAsJson(): JsonObject =
