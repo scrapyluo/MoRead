@@ -11,9 +11,12 @@ import java.io.File
 import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -54,6 +57,9 @@ class AppUpdateRepository @Inject constructor(
     private val mutableState = MutableStateFlow(AppUpdateState())
     val state = mutableState.asStateFlow()
 
+    /** 下载跑在应用级作用域里：不随设置页退栈或某个 ViewModel 清除而取消，切后台时由前台服务保活。 */
+    private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     suspend fun check(force: Boolean = false) = mutex.withLock {
         if (!force && !preferences.shouldCheck()) return@withLock
         mutableState.value = mutableState.value.copy(checking = true, error = null, upToDate = false)
@@ -64,10 +70,13 @@ class AppUpdateRepository @Inject constructor(
                 .mapNotNull { it.toUpdateRelease() }
                 .maxWithOrNull { a, b -> compareVersionNames(a.tag, b.tag) }
             val available = latest?.takeIf { compareVersionNames(it.tag, BuildConfig.VERSION_NAME) > 0 }
+            // 上次下载在进程存活期间已完成或缓存里还留着校验通过的安装包：直接显示「安装」。
+            val cached = available?.let { withContext(Dispatchers.IO) { cachedApk(it) } }
             mutableState.value = mutableState.value.copy(
                 checking = false,
                 available = available,
                 upToDate = available == null,
+                downloadedApk = cached,
                 error = null
             )
             preferences.markChecked()
@@ -79,25 +88,50 @@ class AppUpdateRepository @Inject constructor(
         }
     }
 
+    /**
+     * 应用级下载入口：状态先同步置为下载中，工作提交到应用级作用域。
+     * 由界面触发、[AppUpdateDownloadService] 保活；下载本身不绑定任何界面生命周期。
+     */
+    fun startDownload(release: UpdateRelease) {
+        if (mutableState.value.downloading) return
+        val output = outputFile(release)
+        mutableState.value = mutableState.value.copy(
+            downloading = true,
+            downloadProgress = 0f,
+            downloadedApk = mutableState.value.downloadedApk?.takeIf { it.isFile && it.absolutePath == output.absolutePath },
+            error = null
+        )
+        downloadScope.launch { runCatching { download(release) } }
+    }
+
     suspend fun download(release: UpdateRelease): File = mutex.withLock {
-        val existing = mutableState.value.downloadedApk
-            ?.takeIf { it.isFile && mutableState.value.available?.tag == release.tag }
-        if (existing != null) return@withLock existing
+        val output = outputFile(release)
+        val existing = mutableState.value.downloadedApk?.takeIf { it.isFile && it.absolutePath == output.absolutePath }
+            ?: cachedApk(release)
+        if (existing != null) {
+            mutableState.value = mutableState.value.copy(
+                downloading = false,
+                downloadProgress = 1f,
+                downloadedApk = existing,
+                error = null
+            )
+            return@withLock existing
+        }
         mutableState.value = mutableState.value.copy(
             downloading = true,
             downloadProgress = 0f,
             error = null
         )
         try {
-            val output = withContext(Dispatchers.IO) { downloadApk(release) }
+            val file = withContext(Dispatchers.IO) { downloadApk(release, output) }
             mutableState.value = mutableState.value.copy(
                 downloading = false,
                 downloadProgress = 1f,
-                downloadedApk = output
+                downloadedApk = file
             )
-            output
+            file
         } catch (error: Throwable) {
-            File(context.cacheDir, "$UPDATE_DOWNLOAD_DIRECTORY/${release.tag.sanitizeFileName()}.apk.part").delete()
+            File(output.parentFile, "${output.name}.part").delete()
             mutableState.value = mutableState.value.copy(
                 downloading = false,
                 downloadProgress = null,
@@ -110,6 +144,13 @@ class AppUpdateRepository @Inject constructor(
     fun clearError() {
         mutableState.value = mutableState.value.copy(error = null)
     }
+
+    private fun outputFile(release: UpdateRelease): File =
+        File(File(context.cacheDir, UPDATE_DOWNLOAD_DIRECTORY), "${release.tag.sanitizeFileName()}.apk")
+
+    /** 缓存里已有同版本、校验通过（包名/版本号/签名）的安装包时直接复用，避免重复下载 58MB。 */
+    private fun cachedApk(release: UpdateRelease): File? =
+        outputFile(release).takeIf { it.isFile && runCatching { verifyDownloadedApk(it) }.isSuccess }
 
     private fun fetchReleases(): List<GitHubRelease> {
         val request = Request.Builder()
@@ -127,10 +168,9 @@ class AppUpdateRepository @Inject constructor(
         }
     }
 
-    private fun downloadApk(release: UpdateRelease): File {
-        val directory = File(context.cacheDir, UPDATE_DOWNLOAD_DIRECTORY).apply { mkdirs() }
-        val partial = File(directory, "${release.tag.sanitizeFileName()}.apk.part")
-        val output = File(directory, "${release.tag.sanitizeFileName()}.apk")
+    private fun downloadApk(release: UpdateRelease, output: File): File {
+        output.parentFile?.mkdirs()
+        val partial = File(output.parentFile, "${output.name}.part")
         val request = Request.Builder()
             .url(release.assetUrl)
             .header("User-Agent", "MoRead/${BuildConfig.VERSION_NAME}")

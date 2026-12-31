@@ -1,16 +1,20 @@
 package com.mozhi.reader.feature.settings
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mozhi.reader.core.update.AppUpdateDownloadService
 import com.mozhi.reader.core.update.AppUpdateRepository
 import com.mozhi.reader.core.update.AppUpdateState
 import com.mozhi.reader.core.update.UpdatePreferencesStore
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import javax.inject.Inject
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -29,7 +33,8 @@ sealed interface AppUpdateEvent {
 @HiltViewModel
 class AppUpdateViewModel @Inject constructor(
     private val repository: AppUpdateRepository,
-    private val preferences: UpdatePreferencesStore
+    private val preferences: UpdatePreferencesStore,
+    @ApplicationContext private val context: Context
 ) : ViewModel() {
     val uiState = combine(repository.state, preferences.autoCheck) { update, auto ->
         AppUpdateUiState(update, auto)
@@ -53,13 +58,26 @@ class AppUpdateViewModel @Inject constructor(
     }
 
     fun downloadOrInstall() {
-        val release = uiState.value.update.available ?: return
+        val update = uiState.value.update
+        val release = update.available ?: return
+        update.downloadedApk?.takeIf { it.isFile }?.let { file ->
+            viewModelScope.launch { eventChannel.send(AppUpdateEvent.Install(file)) }
+            return
+        }
+        // 下载交给应用级作用域 + 前台服务：切出应用、熄屏、离开设置页都不会中途掐断；
+        // 本协程只负责界面还在时把结果交给安装器，界面已关闭则由完成通知兜底。
+        repository.startDownload(release)
+        runCatching { AppUpdateDownloadService.start(context) }
         viewModelScope.launch {
-            runCatching { repository.download(release) }
-                .onSuccess { eventChannel.send(AppUpdateEvent.Install(it)) }
-                .onFailure { error ->
-                    eventChannel.send(AppUpdateEvent.Message(error.message ?: "下载更新失败"))
-                }
+            val result = repository.state
+                .filter { !it.downloading && (it.downloadedApk?.isFile == true || it.error != null) }
+                .first()
+            val file = result.downloadedApk?.takeIf { it.isFile }
+            if (file != null && result.error == null) {
+                eventChannel.send(AppUpdateEvent.Install(file))
+            } else {
+                eventChannel.send(AppUpdateEvent.Message(result.error ?: "下载更新失败"))
+            }
         }
     }
 

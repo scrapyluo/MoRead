@@ -27,24 +27,33 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.mozhi.reader.BuildConfig
+import com.mozhi.reader.core.update.AppUpdateDownloadService
 import com.mozhi.reader.core.update.AppUpdateInstaller
 
 @Composable
 fun AppUpdatePrompt(viewModel: AppUpdateViewModel = hiltViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var dismissedTag by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(viewModel) {
-        viewModel.events.collect { event ->
-            when (event) {
-                is AppUpdateEvent.Install -> {
-                    if (!AppUpdateInstaller.launch(context, event.file)) {
-                        Toast.makeText(context, "授权后请再次点击安装", Toast.LENGTH_LONG).show()
+    // 只在界面可见时拉起安装器：下载在后台完成时先发通知，回到应用再自动继续安装。
+    LaunchedEffect(viewModel, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            viewModel.events.collect { event ->
+                when (event) {
+                    is AppUpdateEvent.Install -> {
+                        AppUpdateDownloadService.clearDoneNotification(context)
+                        if (!AppUpdateInstaller.launch(context, event.file)) {
+                            Toast.makeText(context, "授权后请再次点击安装", Toast.LENGTH_LONG).show()
+                        }
                     }
+                    is AppUpdateEvent.Message -> Toast.makeText(context, event.text, Toast.LENGTH_LONG).show()
                 }
-                is AppUpdateEvent.Message -> Toast.makeText(context, event.text, Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -91,15 +100,20 @@ fun AppUpdatePrompt(viewModel: AppUpdateViewModel = hiltViewModel()) {
 internal fun AppUpdateCard(viewModel: AppUpdateViewModel = hiltViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    LaunchedEffect(viewModel) {
-        viewModel.events.collect { event ->
-            when (event) {
-                is AppUpdateEvent.Install -> {
-                    if (!AppUpdateInstaller.launch(context, event.file)) {
-                        Toast.makeText(context, "授权后请再次点击安装", Toast.LENGTH_LONG).show()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    // 只在界面可见时拉起安装器：下载在后台完成时先发通知，回到应用再自动继续安装。
+    LaunchedEffect(viewModel, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            viewModel.events.collect { event ->
+                when (event) {
+                    is AppUpdateEvent.Install -> {
+                        AppUpdateDownloadService.clearDoneNotification(context)
+                        if (!AppUpdateInstaller.launch(context, event.file)) {
+                            Toast.makeText(context, "授权后请再次点击安装", Toast.LENGTH_LONG).show()
+                        }
                     }
+                    is AppUpdateEvent.Message -> Toast.makeText(context, event.text, Toast.LENGTH_LONG).show()
                 }
-                is AppUpdateEvent.Message -> Toast.makeText(context, event.text, Toast.LENGTH_LONG).show()
             }
         }
     }

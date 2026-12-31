@@ -901,4 +901,12 @@
     <string name="settings_cost_fold_summary">Keep full tool results for the current and previous question; replace older ones with a one-line summary. Affects only the model history, not the database or UI.</string>
     <string name="settings_cost_answer_tools_title">Keep tools on the answer round</string>
     <string name="settings_cost_answer_tools_summary">On: the main model can still call tools to fill gaps (about 2.6k extra tokens of tool definitions). Off: it answers from existing material only. Applies only when a separate Companion tools model is assigned.</string>
+    <string name="app_update_notification_channel">App update</string>
+    <string name="app_update_notification_channel_done">Update downloaded</string>
+    <string name="app_update_notification_downloading">Downloading update</string>
+    <string name="app_update_notification_connecting">Connecting to the download server…</string>
+    <string name="app_update_notification_progress">Downloaded %1$d%%</string>
+    <string name="app_update_notification_done_title">Update downloaded</string>
+    <string name="app_update_notification_done_text">Tap to install %1$s</string>
+    <string name="app_update_notification_done_text_generic">Tap to install the new version</string>
 </resources>

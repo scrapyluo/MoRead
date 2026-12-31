@@ -441,6 +441,11 @@
             android:name=".core.importer.lan.LanTransferService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <!-- 应用更新下载：切到别的应用或熄屏时也别把正在下的安装包掐断。 -->
+        <service
+            android:name=".core.update.AppUpdateDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <!-- 书籍资料（人物档案、章节大纲）：切到后台或熄屏时保持联网，通知栏显示进度。 -->
         <service
             android:name=".ai.knowledge.KnowledgeTaskService"
