@@ -1,5 +1,6 @@
 package com.mozhi.reader.ai.client
 
+import com.mozhi.reader.core.diag.trace.ApiTraceContext
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -27,7 +28,7 @@ class RerankApiClient(
         .retryOnConnectionFailure(false).build()
     private val overrides = RequestOverrides.parse(extraJson)
 
-    suspend fun rank(query: String, documents: List<String>): List<Int> {
+    suspend fun rank(query: String, documents: List<String>, trace: ApiTraceContext? = null): List<Int> {
         require(query.isNotBlank() && query.length <= 512)
         require(documents.size in 2..24 && documents.all { it.isNotBlank() && it.length <= 800 })
         require(documents.sumOf(String::length) <= 12_000)
@@ -45,6 +46,7 @@ class RerankApiClient(
             .header("Accept", "application/json")
             .apply { overrides.headers.forEach { (key, value) -> header(key, value) } }
             .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
+            .withTrace(trace)
         return parseRanking(execute(client, request), documents.size)
     }
 

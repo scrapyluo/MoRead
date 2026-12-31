@@ -4,6 +4,8 @@ import com.mozhi.reader.ai.agent.PromptAnnotation
 import com.mozhi.reader.ai.agent.formatPromptAnnotations
 import com.mozhi.reader.ai.client.AiClientFactory
 import com.mozhi.reader.core.database.entity.ModelRole
+import com.mozhi.reader.core.diag.trace.ApiTraceContext
+import com.mozhi.reader.core.diag.trace.TracePurpose
 import com.mozhi.reader.core.database.entity.PersonaEntity
 import com.mozhi.reader.core.database.entity.exampleDialogs
 import com.mozhi.reader.core.database.entity.worldBook
@@ -78,7 +80,8 @@ class CompanionContextBuilder @Inject constructor(
         memoryQuery: String? = null,
         readingScope: ReadingScope,
         conversationShape: ConversationShape = ConversationShape(),
-        budgetChars: Int = DEFAULT_BUDGET_CHARS
+        budgetChars: Int = DEFAULT_BUDGET_CHARS,
+        conversationId: Long? = null
     ): String {
         val progress = progressFor(bookId)
         val promptAnnotations = if (bookId != null && progress != null) {
@@ -104,7 +107,8 @@ class CompanionContextBuilder @Inject constructor(
                 bookId = bookId.takeUnless { memorySettings.crossBookEnabled },
                 currentBookId = bookId,
                 maskId = userMask?.id ?: 0L,
-                readingScope = readingScope
+                readingScope = readingScope,
+                conversationId = conversationId
             )
         } else {
             emptyList()
@@ -163,10 +167,14 @@ class CompanionContextBuilder @Inject constructor(
         bookId: Long?,
         currentBookId: Long?,
         maskId: Long,
-        readingScope: ReadingScope
+        readingScope: ReadingScope,
+        conversationId: Long?
     ): List<String> = try {
         val resolved = clientFactory.get().forRole(ModelRole.EMBEDDING)
-        val vector = Embeddings.conformToIndex(resolved.client.embed(listOf(query)).first())
+        val trace = conversationId?.let {
+            ApiTraceContext(it, TracePurpose.EMBEDDING, callSite = "CompanionContextBuilder")
+        }
+        val vector = Embeddings.conformToIndex(resolved.client.embed(listOf(query), trace).first())
         VectorQueries.searchMemories(
             vectorStore.get(),
             personaId,

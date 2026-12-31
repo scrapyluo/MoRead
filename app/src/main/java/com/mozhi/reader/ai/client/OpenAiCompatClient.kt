@@ -1,5 +1,6 @@
 package com.mozhi.reader.ai.client
 
+import com.mozhi.reader.core.diag.trace.ApiTraceContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -105,7 +106,9 @@ class OpenAiCompatClient(
             ?: throw AiClientException.Empty()
     }
 
-    override suspend fun embed(texts: List<String>): List<FloatArray> {
+    override suspend fun embed(texts: List<String>): List<FloatArray> = embed(texts, null)
+
+    override suspend fun embed(texts: List<String>, trace: ApiTraceContext?): List<FloatArray> {
         if (texts.isEmpty()) return emptyList()
         val payload = AiJson.encodeToJsonElement(EmbeddingRequest(model, texts))
             .jsonObject
@@ -114,7 +117,7 @@ class OpenAiCompatClient(
             endpointUrl(embeddingEndpointPath, "/embeddings"),
             payload,
             requestOverrides.headers
-        )
+        ).withTrace(trace)
         val body = execute(plainClient, request)
         val response = AiJson.decodeFromString(EmbeddingResponse.serializer(), body)
         if (response.data.size != texts.size) {
@@ -177,7 +180,7 @@ class OpenAiCompatClient(
             endpointUrl(chatEndpointPath, "/chat/completions"),
             payload,
             options.extraHeaders
-        )
+        ).withTrace(options.trace)
     }
 
     private fun endpointUrl(configured: String, fallback: String): String =

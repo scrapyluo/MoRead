@@ -1,5 +1,6 @@
 package com.mozhi.reader.ai.client
 
+import com.mozhi.reader.core.diag.trace.ApiTraceContext
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -194,7 +195,9 @@ class GeminiClient(
             ?: throw AiClientException.Empty()
     }
 
-    override suspend fun embed(texts: List<String>): List<FloatArray> = texts.map { text ->
+    override suspend fun embed(texts: List<String>): List<FloatArray> = embed(texts, null)
+
+    override suspend fun embed(texts: List<String>, trace: ApiTraceContext?): List<FloatArray> = texts.map { text ->
         val url = "$base/v1beta/models/$model:embedContent"
         val payload = AiJson.encodeToJsonElement(
             EmbedRequest(Content(parts = listOf(Part(text = text))))
@@ -204,6 +207,7 @@ class GeminiClient(
             .header("x-goog-api-key", apiKey)
             .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
+            .withTrace(trace)
         val body = execute(plainClient, request)
         val response = AiJson.decodeFromString(EmbedResponse.serializer(), body)
         response.embedding?.values?.toFloatArray()
@@ -281,6 +285,7 @@ class GeminiClient(
             .apply { options.extraHeaders.forEach { (key, value) -> header(key, value) } }
             .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
+            .withTrace(options.trace)
     }
 }
 

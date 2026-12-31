@@ -12,6 +12,8 @@ import com.mozhi.reader.ai.client.ChatRole
 import com.mozhi.reader.ai.client.ResolvedChatClient
 import com.mozhi.reader.ai.client.ToolCall
 import com.mozhi.reader.ai.client.ToolSpec
+import com.mozhi.reader.core.diag.trace.ApiTraceContext
+import com.mozhi.reader.core.diag.trace.TracePurpose
 import com.mozhi.reader.ai.memory.RollingSummarizer
 import com.mozhi.reader.core.database.dao.ChatDao
 import com.mozhi.reader.core.database.entity.MessageEntity
@@ -122,12 +124,28 @@ class AgentLoop @Inject constructor(
         validateContext: suspend () -> Unit = {}
     ): Flow<AgentEvent> = flow {
         val resolved = clientFactory.get().forRole(modelRole)
-        val main = Streamer { messages, specs ->
-            resolved.client.chatStream(messages, specs, resolved.options)
+        val main = object : Streamer {
+            override fun stream(messages: List<ChatMessage>, tools: List<ToolSpec>): Flow<ChatDelta> =
+                resolved.client.chatStream(messages, tools, resolved.options)
+
+            override fun stream(
+                messages: List<ChatMessage>,
+                tools: List<ToolSpec>,
+                trace: ApiTraceContext?
+            ): Flow<ChatDelta> =
+                resolved.client.chatStream(messages, tools, resolved.options.copy(trace = trace))
         }
         val planner = resolveToolPlanner(toolModelRole, resolved)?.let { plannerResolved ->
-            Streamer { messages, specs ->
-                plannerResolved.client.chatStream(messages, specs, plannerResolved.options)
+            object : Streamer {
+                override fun stream(messages: List<ChatMessage>, tools: List<ToolSpec>): Flow<ChatDelta> =
+                    plannerResolved.client.chatStream(messages, tools, plannerResolved.options)
+
+                override fun stream(
+                    messages: List<ChatMessage>,
+                    tools: List<ToolSpec>,
+                    trace: ApiTraceContext?
+                ): Flow<ChatDelta> =
+                    plannerResolved.client.chatStream(messages, tools, plannerResolved.options.copy(trace = trace))
             }
         }
         emitAll(
@@ -168,6 +186,13 @@ class AgentLoop @Inject constructor(
     /** One resolved model turn; injectable for tests. */
     fun interface Streamer {
         fun stream(messages: List<ChatMessage>, tools: List<ToolSpec>): Flow<ChatDelta>
+
+        /** 带会话追踪的入口；默认实现忽略 trace，测试用的 2 参 lambda 不受影响。 */
+        fun stream(
+            messages: List<ChatMessage>,
+            tools: List<ToolSpec>,
+            trace: ApiTraceContext?
+        ): Flow<ChatDelta> = stream(messages, tools)
     }
 
     /**
@@ -343,13 +368,19 @@ class AgentLoop @Inject constructor(
             val activeStreamer = if (usePlanner) plannerStreamer!! else mainStreamer
             val activeHistory = if (usePlanner) plannerRequestHistory(history, plannerSystem) else history
             val roundId = UUID.randomUUID().toString()
+            val trace = ApiTraceContext(
+                conversationId = conversationId,
+                purpose = if (usePlanner) TracePurpose.TOOL_PLANNER else TracePurpose.MAIN_ANSWER,
+                roundId = roundId,
+                callSite = if (usePlanner) "AgentLoop.planner" else "AgentLoop.main"
+            )
             emit(AgentEvent.RoundStarted(roundId))
             val text = StringBuilder()
             // 思维链按轮累积：它属于「这一条回复是怎么想出来的」，跟着该轮的 assistant 消息落库。
             val reasoning = StringBuilder()
             val usage = ChatUsageAccumulator()
             var requested: List<ToolCall> = emptyList()
-            activeStreamer.stream(activeHistory, toolsForRound).collect { delta ->
+            activeStreamer.stream(activeHistory, toolsForRound, trace).collect { delta ->
                 when (delta) {
                     is ChatDelta.Text -> {
                         text.append(delta.text)
@@ -380,7 +411,7 @@ class AgentLoop @Inject constructor(
                         usage = usage
                     )?.let { message -> emit(AgentEvent.RoundCommitted(message)) }
                     history.add(ChatMessage(ChatRole.ASSISTANT, "", toolCalls = realCalls))
-                    executeAndRecordTools(conversationId, realCalls, byName, failedCalls, history)
+                    executeAndRecordTools(conversationId, realCalls, byName, failedCalls, history, trace)
                 }
                 // 终止工具、纯文字或空回复都结束工具阶段；文字丢弃，交给主模型作答。
                 if (realCalls.isEmpty() || realCalls.size != requested.size) planning = false
@@ -442,7 +473,7 @@ class AgentLoop @Inject constructor(
             history.add(ChatMessage(ChatRole.ASSISTANT, text.toString(), toolCalls = requested))
 
             // 互不依赖的只读调用并发执行；落库与写回历史仍按模型给出的调用顺序。
-            executeAndRecordTools(conversationId, requested, byName, failedCalls, history)
+            executeAndRecordTools(conversationId, requested, byName, failedCalls, history, trace)
         }
     }
 
@@ -452,9 +483,10 @@ class AgentLoop @Inject constructor(
         calls: List<ToolCall>,
         byName: Map<String, AgentTool>,
         failedCalls: MutableSet<String>,
-        history: MutableList<ChatMessage>
+        history: MutableList<ChatMessage>,
+        trace: ApiTraceContext
     ) {
-        val results = executeTools(calls, byName, failedCalls)
+        val results = executeTools(calls, byName, failedCalls, trace)
         calls.forEachIndexed { index, call ->
             val result = results[index]
             val toolCompletedAt = System.currentTimeMillis()
@@ -493,11 +525,12 @@ class AgentLoop @Inject constructor(
     private suspend fun FlowCollector<AgentEvent>.executeTools(
         calls: List<ToolCall>,
         byName: Map<String, AgentTool>,
-        failedCalls: MutableSet<String>
+        failedCalls: MutableSet<String>,
+        trace: ApiTraceContext? = null
     ): List<ToolResult> = toolRunner.run(
         calls = calls,
         concurrencySafe = { call -> byName[call.name]?.concurrencySafe == true },
-        execute = { call -> executeToolWithLocalRetry(call, byName[call.name], failedCalls) }
+        execute = { call -> executeToolWithLocalRetry(call, byName[call.name], failedCalls, trace) }
     ) { progress ->
         val call = calls[progress.index]
         val displayName = byName[call.name]?.displayName ?: "调用 ${call.name}"
@@ -528,7 +561,8 @@ class AgentLoop @Inject constructor(
     private suspend fun executeToolWithLocalRetry(
         call: ToolCall,
         tool: AgentTool?,
-        failedCalls: MutableSet<String>
+        failedCalls: MutableSet<String>,
+        trace: ApiTraceContext? = null
     ): ToolResult {
         val signature = call.name + "\u0000" + call.arguments
         if (signature in failedCalls) {
@@ -538,11 +572,11 @@ class AgentLoop @Inject constructor(
             )
         }
         var attempts = 0
-        var result = toolExecutor.execute(call, tool)
+        var result = toolExecutor.execute(call, tool, trace)
         while (result is ToolResult.Failure && result.code in RETRYABLE_TOOL_FAILURES && attempts < MAX_LOCAL_TOOL_RETRIES) {
             attempts++
             delay(LOCAL_TOOL_RETRY_DELAY_MS)
-            result = toolExecutor.execute(call, tool)
+            result = toolExecutor.execute(call, tool, trace)
         }
         if (result is ToolResult.Failure) {
             failedCalls.add(signature)

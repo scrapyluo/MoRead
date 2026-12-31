@@ -9,6 +9,7 @@ import com.mozhi.reader.ai.persona.PersonaRepository
 import com.mozhi.reader.ai.prompt.LibraryCompanionPrompt
 import com.mozhi.reader.core.database.entity.ConversationEntity
 import com.mozhi.reader.core.database.entity.MessageEntity
+import com.mozhi.reader.core.diag.trace.SessionTraceStore
 import com.mozhi.reader.core.datastore.ReaderSettingsRepository
 import com.mozhi.reader.core.datastore.UserMaskStore
 import com.mozhi.reader.core.di.ApplicationScope
@@ -55,6 +56,7 @@ class LibraryCompanionRunner @Inject constructor(
     private val loop: AgentLoop,
     private val tracker: CompanionGenerationTracker,
     private val settings: ReaderSettingsRepository,
+    private val traceStore: SessionTraceStore,
     @ApplicationScope private val applicationScope: CoroutineScope
 ) {
     private val mutable = MutableStateFlow<Map<Long, LibraryReplyState>>(emptyMap())
@@ -119,6 +121,7 @@ class LibraryCompanionRunner @Inject constructor(
     suspend fun deleteConversation(conversationId: Long) = historyLock {
         stop(conversationId)
         chats.deleteConversation(conversationId)
+        traceStore.deleteConversation(conversationId)
         mutable.update { it - conversationId }
     }
 

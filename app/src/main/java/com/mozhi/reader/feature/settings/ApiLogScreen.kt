@@ -2,6 +2,7 @@ package com.mozhi.reader.feature.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,6 +64,7 @@ import java.util.Locale
 @Composable
 fun ApiLogScreen(
     onBack: () -> Unit,
+    onOpenTraces: () -> Unit = {},
     viewModel: ApiLogViewModel = hiltViewModel()
 ) {
     val enabled by viewModel.enabled.collectAsStateWithLifecycle()
@@ -122,6 +124,30 @@ fun ApiLogScreen(
                                 )
                             }
                             Switch(checked = enabled, onCheckedChange = viewModel::setEnabled)
+                        }
+                    }
+                }
+
+                item {
+                    FrostedSurface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onOpenTraces),
+                        shape = RoundedCornerShape(20.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("会话追踪", style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    "完整记录选定会话的请求/响应，加密上传私有 GitHub 仓库",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text("进入", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }

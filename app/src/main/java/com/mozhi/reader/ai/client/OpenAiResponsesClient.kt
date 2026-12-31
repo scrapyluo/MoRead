@@ -1,5 +1,6 @@
 package com.mozhi.reader.ai.client
 
+import com.mozhi.reader.core.diag.trace.ApiTraceContext
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -186,7 +187,9 @@ class OpenAiResponsesClient(
             ?: throw AiClientException.Empty()
     }
 
-    override suspend fun embed(texts: List<String>): List<FloatArray> {
+    override suspend fun embed(texts: List<String>): List<FloatArray> = embed(texts, null)
+
+    override suspend fun embed(texts: List<String>, trace: ApiTraceContext?): List<FloatArray> {
         if (texts.isEmpty()) return emptyList()
         val payload = AiJson.encodeToJsonElement(EmbeddingRequest(model, texts))
             .jsonObject
@@ -200,6 +203,7 @@ class OpenAiResponsesClient(
             }
             .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
+            .withTrace(trace)
         val body = execute(plainClient, request)
         val response = AiJson.decodeFromString(EmbeddingResponse.serializer(), body)
         if (response.data.size != texts.size) {
@@ -245,6 +249,7 @@ class OpenAiResponsesClient(
             .apply { options.extraHeaders.forEach { (key, value) -> header(key, value) } }
             .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
+            .withTrace(options.trace)
     }
 
     private fun endpointUrl(configured: String, fallback: String): String =

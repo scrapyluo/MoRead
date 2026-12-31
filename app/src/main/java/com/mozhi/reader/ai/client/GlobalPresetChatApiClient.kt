@@ -2,6 +2,7 @@ package com.mozhi.reader.ai.client
 
 import com.mozhi.reader.ai.prompt.GlobalPromptInjector
 import com.mozhi.reader.core.datastore.GlobalPromptPreset
+import com.mozhi.reader.core.diag.trace.ApiTraceContext
 import kotlinx.coroutines.flow.Flow
 
 /** CHAT 角色的轻量装饰器：让选词、伴读和段评共享同一套全局预设。 */
@@ -19,4 +20,7 @@ internal class GlobalPresetChatApiClient(
         delegate.chat(GlobalPromptInjector.inject(messages, presets), options)
 
     override suspend fun embed(texts: List<String>): List<FloatArray> = delegate.embed(texts)
+
+    override suspend fun embed(texts: List<String>, trace: ApiTraceContext?): List<FloatArray> =
+        delegate.embed(texts, trace)
 }

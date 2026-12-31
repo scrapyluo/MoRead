@@ -1,5 +1,7 @@
 package com.mozhi.reader.ai.client
 
+import com.mozhi.reader.core.diag.trace.ApiTraceContext
+import com.mozhi.reader.core.diag.trace.ApiTraceRequestTag
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -107,7 +109,9 @@ data class ChatOptions(
     val extraHeaders: Map<String, String> = emptyMap(),
     val extraBody: JsonObject? = null,
     /** Claude only: null = auto by model name, otherwise force legacy or adaptive thinking. */
-    val claudeThinkingMode: ClaudeThinkingMode? = null
+    val claudeThinkingMode: ClaudeThinkingMode? = null,
+    /** 会话级追踪上下文；只用于诊断，不发送给 Provider。 */
+    val trace: ApiTraceContext? = null
 ) {
     companion object {
         val Default = ChatOptions()
@@ -163,7 +167,18 @@ interface ChatApiClient {
 
     /** Batch embeddings; dialects without an embedding endpoint throw [AiClientException.Unsupported]. */
     suspend fun embed(texts: List<String>): List<FloatArray>
+
+    /** 带会话追踪的 embedding；默认忽略 trace，只有真正发请求的实现需要覆写。 */
+    suspend fun embed(texts: List<String>, trace: ApiTraceContext?): List<FloatArray> = embed(texts)
 }
+
+/** 给 OkHttp Request 挂上追踪标签；标签不参与网络传输。 */
+fun okhttp3.Request.withTrace(trace: ApiTraceContext?): okhttp3.Request =
+    if (trace == null) {
+        this
+    } else {
+        newBuilder().tag(ApiTraceRequestTag::class.java, ApiTraceRequestTag(trace)).build()
+    }
 
 /** Merges `body` extras into an already-encoded payload object. */
 internal fun JsonObject.mergeExtras(extras: JsonObject?): JsonObject {

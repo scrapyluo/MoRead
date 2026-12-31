@@ -6,6 +6,8 @@ import com.mozhi.reader.ai.client.AiJson
 import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatRole
 import com.mozhi.reader.core.database.entity.MessageEntity
+import com.mozhi.reader.core.diag.trace.ApiTraceContext
+import com.mozhi.reader.core.diag.trace.TracePurpose
 import com.mozhi.reader.core.database.entity.ModelRole
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -56,6 +58,7 @@ class ReplySuggestionService @Inject constructor(
     private val clientFactory: AiClientFactory
 ) {
     suspend fun suggest(
+        conversationId: Long,
         personaName: String,
         bookTitle: String,
         history: List<MessageEntity>
@@ -96,7 +99,13 @@ class ReplySuggestionService @Inject constructor(
                 ),
                 ChatMessage(ChatRole.USER, transcript.take(MAX_TRANSCRIPT_CHARS))
             ),
-            options = resolved.options
+            options = resolved.options.copy(
+                trace = ApiTraceContext(
+                    conversationId = conversationId,
+                    purpose = TracePurpose.REPLY_SUGGESTION,
+                    callSite = "ReplySuggestionService"
+                )
+            )
         )
         return ReplySuggestionParser.parse(response)
     }

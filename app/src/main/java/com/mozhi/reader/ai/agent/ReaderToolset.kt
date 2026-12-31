@@ -8,6 +8,7 @@ import com.mozhi.reader.ai.search.WebSearchService
 import com.mozhi.reader.core.database.entity.AnnotationColors
 import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.datastore.ReaderSettingsRepository
+import com.mozhi.reader.core.diag.trace.currentApiTrace
 import com.mozhi.reader.core.datastore.BookEmbeddingSettingsStore
 import com.mozhi.reader.core.library.AnnotationRepository
 import com.mozhi.reader.core.library.LibraryRepository
@@ -71,7 +72,7 @@ class ReaderToolset @Inject constructor(
     ): List<AgentTool> {
         val embedQuery: suspend (String) -> FloatArray = { query ->
             val resolved = clientFactory.get().forRole(ModelRole.EMBEDDING)
-            Embeddings.conformToIndex(resolved.client.embed(listOf(query)).first())
+            Embeddings.conformToIndex(resolved.client.embed(listOf(query), currentApiTrace()).first())
         }
         val currentScope: suspend () -> ReadingScope = {
             val book = libraryRepository.getBook(bookId) ?: error("书籍已不存在")

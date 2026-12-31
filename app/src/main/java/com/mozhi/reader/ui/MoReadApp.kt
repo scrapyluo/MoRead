@@ -107,6 +107,7 @@ import com.mozhi.reader.feature.settings.AiAndCompanionSettingsScreen
 import com.mozhi.reader.feature.settings.AiServiceScreen
 import com.mozhi.reader.feature.settings.AnnotationPromptSettingsScreen
 import com.mozhi.reader.feature.settings.ApiLogScreen
+import com.mozhi.reader.feature.settings.TraceScreen
 import com.mozhi.reader.feature.settings.AppUpdatePrompt
 import com.mozhi.reader.feature.settings.BackupSettingsScreen
 import com.mozhi.reader.feature.settings.DataSettingsScreen
@@ -477,7 +478,13 @@ fun MoReadApp(
                     BackupSettingsScreen(onBack = navController::popBackStack)
                 }
                 settingsComposable("api-log", navController) {
-                    ApiLogScreen(onBack = navController::popBackStack)
+                    ApiLogScreen(
+                        onBack = navController::popBackStack,
+                        onOpenTraces = { navController.navigate("api-traces") }
+                    )
+                }
+                settingsComposable("api-traces", navController) {
+                    TraceScreen(onBack = navController::popBackStack)
                 }
                 pushComposable("shelf-groups") {
                     ShelfGroupScreen(onBack = navController::popBackStack)

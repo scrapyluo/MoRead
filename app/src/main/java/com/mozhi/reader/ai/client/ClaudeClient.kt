@@ -1,5 +1,6 @@
 package com.mozhi.reader.ai.client
 
+import com.mozhi.reader.core.diag.trace.ApiTraceContext
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -259,6 +260,7 @@ class ClaudeClient(
             }
             .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
+            .withTrace(options.trace)
     }
 
     /**

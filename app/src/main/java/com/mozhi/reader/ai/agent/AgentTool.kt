@@ -1,6 +1,8 @@
 package com.mozhi.reader.ai.agent
 
 import com.mozhi.reader.ai.client.ToolSpec
+import com.mozhi.reader.core.diag.trace.ApiTraceContext
+import com.mozhi.reader.core.diag.trace.withApiTrace
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -16,4 +18,11 @@ interface AgentTool {
     val concurrencySafe: Boolean get() = spec.name in ConcurrencySafeTools.NAMES
 
     suspend fun execute(arguments: JsonObject): ToolResult
+
+    /**
+     * 带会话追踪的执行入口。默认实现只在执行期间安装协程上下文；工具内部可以继续
+     * withContext(Dispatchers.IO/Default)，元素会随协程传播。不产生 AgentEvent，所以不会破坏 flow。
+     */
+    suspend fun execute(arguments: JsonObject, trace: ApiTraceContext?): ToolResult =
+        if (trace == null) execute(arguments) else withApiTrace(trace) { execute(arguments) }
 }

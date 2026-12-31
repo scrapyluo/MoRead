@@ -3,6 +3,7 @@ package com.mozhi.reader.ai.agent
 import android.util.Log
 import com.mozhi.reader.ai.client.AiJson
 import com.mozhi.reader.ai.client.ToolCall
+import com.mozhi.reader.core.diag.trace.ApiTraceContext
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
@@ -11,7 +12,7 @@ import kotlinx.serialization.json.JsonObject
 class AgentToolExecutor internal constructor(private val report: (String) -> Unit) {
     @Inject constructor() : this({ diagnostic -> Log.w("AgentToolExecutor", diagnostic); Unit })
 
-    suspend fun execute(call: ToolCall, tool: AgentTool?): ToolResult {
+    suspend fun execute(call: ToolCall, tool: AgentTool?, trace: ApiTraceContext? = null): ToolResult {
         if (tool == null) return ToolResult.Failure("UNKNOWN_TOOL", "未知工具：${call.name}")
         val arguments = try {
             AiJson.parseToJsonElement(call.arguments) as? JsonObject
@@ -20,7 +21,7 @@ class AgentToolExecutor internal constructor(private val report: (String) -> Uni
         } ?: return ToolResult.Failure("INVALID_ARGUMENT", "工具参数必须是有效的 JSON 对象，请检查后重试。")
 
         val result = try {
-            tool.execute(arguments)
+            tool.execute(arguments, trace)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {

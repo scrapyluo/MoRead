@@ -22,6 +22,7 @@ import com.mozhi.reader.ai.prompt.CompanionContextBuilder
 import com.mozhi.reader.ai.prompt.ConversationShape
 import com.mozhi.reader.ai.search.WebSearchSettingsStore
 import com.mozhi.reader.core.database.entity.ConversationEntity
+import com.mozhi.reader.core.diag.trace.SessionTraceStore
 import com.mozhi.reader.core.database.entity.MessageEntity
 import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.database.entity.PersonaChatAppearance
@@ -90,6 +91,7 @@ class ReaderCompanionViewModel @Inject constructor(
     private val userMaskStore: UserMaskStore,
     private val generationTracker: CompanionGenerationTracker,
     private val genUiRuntimeAssets: com.mozhi.reader.ai.genui.runtime.GenUiRuntimeAssets,
+    private val traceStore: SessionTraceStore,
     @ApplicationScope private val applicationScope: CoroutineScope
 ) : ViewModel() {
 
@@ -553,6 +555,7 @@ class ReaderCompanionViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { chatRepository.deleteConversation(conversationId) }
                 .onSuccess {
+                    traceStore.deleteConversation(conversationId)
                     if (session.value.conversationId == conversationId) {
                         val fallback = session.value.conversations.firstOrNull {
                             it.id != conversationId
@@ -839,6 +842,7 @@ class ReaderCompanionViewModel @Inject constructor(
             if (!settingsRepository.suggestionRepliesEnabled.first()) return@launch
             val suggestions = runCatching {
                 suggestionService.suggest(
+                    conversationId = conversationId,
                     personaName = persona.name,
                     bookTitle = chatContext.value.bookTitle,
                     history = chatRepository.getMessages(conversationId)
@@ -1106,6 +1110,7 @@ class ReaderCompanionViewModel @Inject constructor(
                         scene = sceneQuote.takeIf(String::isNotBlank),
                         memoryQuery = memoryQuery,
                         readingScope = readingScope,
+                        conversationId = conversationId,
                         conversationShape = ConversationShape(
                             multiBubble = multiBubble,
                             voiceEnabled = voiceEnabled,

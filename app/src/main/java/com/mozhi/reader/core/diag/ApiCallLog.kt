@@ -49,7 +49,7 @@ object ApiCallLogCodec {
 
 /** 常见的密钥类查询参数名（大小写不敏感）；Gemini 把 Key 放在 ?key= 里。 */
 private val SENSITIVE_QUERY_KEYS =
-    setOf("key", "api_key", "apikey", "api-key", "token", "access_token", "secret")
+    setOf("key", "api_key", "apikey", "api-key", "token", "access_token", "secret", "signature", "sig")
 
 /** 抹掉 URL 查询串中的密钥参数；解析失败按原样返回（此时不含合法查询串）。 */
 fun redactSensitiveQuery(url: String): String {

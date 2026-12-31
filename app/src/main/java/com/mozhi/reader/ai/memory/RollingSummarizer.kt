@@ -5,6 +5,8 @@ import com.mozhi.reader.ai.client.AiClientFactory
 import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatRole
 import com.mozhi.reader.core.database.dao.ChatDao
+import com.mozhi.reader.core.diag.trace.ApiTraceContext
+import com.mozhi.reader.core.diag.trace.TracePurpose
 import com.mozhi.reader.core.database.entity.ModelRole
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -59,7 +61,13 @@ class RollingSummarizer @Inject constructor(
                     ChatMessage(ChatRole.SYSTEM, SYSTEM_PROMPT),
                     ChatMessage(ChatRole.USER, userPrompt(refreshed.rollingSummary, work))
                 ),
-                options = resolved.options
+                options = resolved.options.copy(
+                    trace = ApiTraceContext(
+                        conversationId = conversationId,
+                        purpose = TracePurpose.ROLLING_SUMMARY,
+                        callSite = "RollingSummarizer"
+                    )
+                )
             )
         } catch (cancelled: CancellationException) {
             throw cancelled

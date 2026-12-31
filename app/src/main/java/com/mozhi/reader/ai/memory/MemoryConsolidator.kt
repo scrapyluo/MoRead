@@ -6,6 +6,8 @@ import com.mozhi.reader.ai.client.AiJson
 import com.mozhi.reader.ai.client.ChatApiClient
 import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatOptions
+import com.mozhi.reader.core.diag.trace.ApiTraceContext
+import com.mozhi.reader.core.diag.trace.TracePurpose
 import com.mozhi.reader.ai.client.ChatRole
 import com.mozhi.reader.core.database.dao.ChatDao
 import com.mozhi.reader.core.database.dao.PersonaDao
@@ -227,10 +229,16 @@ class MemoryConsolidator @Inject constructor(
         cheapOptions: ChatOptions,
         embedClient: ChatApiClient
     ): Int {
-        val summaries = summarize(batch, cheapClient, cheapOptions)
+        val trace = ApiTraceContext(
+            conversationId = conversationId,
+            purpose = TracePurpose.MEMORY_CONSOLIDATION,
+            callSite = "MemoryConsolidator"
+        )
+        val tracedOptions = cheapOptions.copy(trace = trace)
+        val summaries = summarize(batch, cheapClient, tracedOptions)
         if (summaries.isEmpty()) return 0
 
-        val vectors = embedClient.embed(summaries)
+        val vectors = embedClient.embed(summaries, trace)
         check(vectors.size == summaries.size) { "记忆 embedding 数量与条目数不一致" }
         val conformed = vectors.map(Embeddings::conformToIndex)
 
@@ -263,7 +271,7 @@ class MemoryConsolidator @Inject constructor(
             maskName = maskName,
             includeSharedBooks = memorySettings.crossBookEnabled,
             client = cheapClient,
-            options = cheapOptions
+            options = tracedOptions
         )
 
         val operations = draft.operations.ifEmpty {
@@ -280,7 +288,8 @@ class MemoryConsolidator @Inject constructor(
             sourceMessageId = batch.throughMessageId,
             maskId = batch.maskId,
             sourceChapterIndex = batch.sourceScope.first,
-            sourceCharOffset = batch.sourceScope.second
+            sourceCharOffset = batch.sourceScope.second,
+            trace = trace
         )
 
         // 画像是角色级全局数据，无法标注 bookId。只有全局会话或用户明确允许跨书时
@@ -303,7 +312,8 @@ class MemoryConsolidator @Inject constructor(
         sourceMessageId: Long,
         maskId: Long,
         sourceChapterIndex: Int,
-        sourceCharOffset: Int
+        sourceCharOffset: Int,
+        trace: ApiTraceContext
     ): Int {
         val box = vectorStore.boxFor(MemoryEntry::class.java)
         val now = System.currentTimeMillis()
@@ -386,7 +396,7 @@ class MemoryConsolidator @Inject constructor(
 
         if (needsEmbedding.isNotEmpty()) {
             val texts = needsEmbedding.map { it.second }
-            val vectors = runCatching { embedClient.embed(texts) }.getOrNull()
+            val vectors = runCatching { embedClient.embed(texts, trace) }.getOrNull()
             if (vectors != null && vectors.size == texts.size) {
                 needsEmbedding.forEachIndexed { index, (entry, _) ->
                     entry.embedding = Embeddings.conformToIndex(vectors[index])
