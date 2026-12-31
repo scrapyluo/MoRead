@@ -165,7 +165,7 @@ if ($token) {
         -H "Accept: application/vnd.github+json" `
         -H "Content-Type: application/octet-stream" `
         --data-binary "@$apk" `
-        "$uploadUrl?name=$assetName"
+        ($uploadUrl + "?name=" + $assetName)
     if ($LASTEXITCODE -ne 0) { throw "Uploading the APK failed: $(($uploaded -join "`n"))" }
     Write-Host "Published: $($release.html_url)"
     Write-Host "On the phone: Settings -> App update -> Check (or wait for the startup check)."
