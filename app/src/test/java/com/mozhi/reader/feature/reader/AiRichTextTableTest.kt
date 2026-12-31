@@ -132,6 +132,22 @@ class AiRichTextTableTest {
     }
 
     @Test
+    fun noteDialogMarkdownUsesTheSameWrappingTable() {
+        // 读书笔记弹窗（BookDetailScreen）走 AiMarkdown：默认 M3 配色，但表格同样是换行配置。
+        show { AiMarkdown(twoColumnTable) }
+
+        compose.onNode(hasScrollAction(), useUnmergedTree = true).assertDoesNotExist()
+        val cell = textLayout(longCell)
+        assertFalse("笔记弹窗的表格单元格被截断", cell.hasVisualOverflow)
+        assertTrue("笔记弹窗的表格单元格应在列宽内换行", cell.lineCount > 1)
+
+        val header = textLayout(longHeader)
+        assertFalse("笔记弹窗的表头被截断", header.hasVisualOverflow)
+        assertTrue("笔记弹窗的长表头应在列宽内换行", header.lineCount > 1)
+        capture("note-table-wrap.png")
+    }
+
+    @Test
     fun unbreakableTokenAndInlineCodeStillWrap() {
         val token = "https://example.com/" + "a".repeat(64)
         val identifier = "very_long_identifier_without_any_break_opportunity_" + "x".repeat(30)

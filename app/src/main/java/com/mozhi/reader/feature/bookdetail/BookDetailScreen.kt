@@ -101,7 +101,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import coil3.compose.SubcomposeAsyncImage
 import coil3.compose.SubcomposeAsyncImageContent
-import com.mikepenz.markdown.m3.Markdown
+import com.mozhi.reader.feature.reader.AiMarkdown
 import com.mozhi.reader.core.database.entity.BookEntity
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -747,7 +747,7 @@ fun BookDetailScreen(
             },
             text = {
                 LazyColumn(modifier = Modifier.fillMaxHeight(0.68f)) {
-                    item { Markdown(content = note.contentMarkdown) }
+                    item { AiMarkdown(note.contentMarkdown) }
                     item {
                         Text(
                             buildString {

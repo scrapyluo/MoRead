@@ -2,6 +2,7 @@ package com.mozhi.reader.feature.reader
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
@@ -13,6 +14,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mikepenz.markdown.compose.components.MarkdownComponentModel
+import com.mikepenz.markdown.compose.components.MarkdownComponents
 import com.mikepenz.markdown.compose.components.markdownComponents
 import com.mikepenz.markdown.compose.elements.MarkdownTable
 import com.mikepenz.markdown.compose.elements.MarkdownTableRow
@@ -20,6 +22,7 @@ import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.elements.MarkdownCheckBox
 import com.mikepenz.markdown.m3.markdownColor
 import com.mikepenz.markdown.m3.markdownTypography
+import com.mikepenz.markdown.model.MarkdownDimens
 import com.mikepenz.markdown.model.markdownDimens
 import com.mikepenz.markdown.model.parseMarkdown
 import org.jsoup.Jsoup
@@ -65,15 +68,10 @@ internal fun AiRichText(
             )
         )
     // 表格：库默认每格只排一行、超出打省略号，且按 160dp/列定宽（两列正好占满手机气泡，
-    // 略窄就横向滚动、左列被裁）。把每列最小宽度降到 80dp、内边距收窄，并让单元格
-    // 不限行数换行：常见两三列表格撑满可用宽度、文字完整显示；列再多才保留横向滚动。
-    val dimens = markdownDimens(tableCellWidth = 80.dp, tableCellPadding = 10.dp)
-    val components = remember {
-        markdownComponents(
-            checkbox = { MarkdownCheckBox(it.content, it.node, it.typography.text) },
-            table = { AiMarkdownTable(it) }
-        )
-    }
+    // 略窄就横向滚动、左列被裁）。共享的表格配置把每列最小宽度降到 80dp、内边距收窄，
+    // 并让单元格不限行数换行：常见两三列表格撑满可用宽度、文字完整显示。
+    val dimens = aiMarkdownDimens()
+    val components = rememberAiMarkdownComponents()
     if (parseSynchronously) {
         // Bounded, completed dictionary entries need their full height on the first frame:
         // an asynchronous empty/loading frame clamps a restored ScrollState back to zero.
@@ -134,6 +132,37 @@ private fun AiMarkdownTable(model: MarkdownComponentModel) {
                 overflow = TextOverflow.Clip
             )
         }
+    )
+}
+
+/** 表格尺寸：列最小 80dp、内边距 10dp（库默认 160dp/16dp）。所有 AI Markdown 入口共用。 */
+@Composable
+internal fun aiMarkdownDimens(): MarkdownDimens =
+    markdownDimens(tableCellWidth = 80.dp, tableCellPadding = 10.dp)
+
+/** 与 m3 [Markdown] 默认组件一致，只把表格换成可换行的 [AiMarkdownTable]。 */
+@Composable
+internal fun rememberAiMarkdownComponents(): MarkdownComponents = remember {
+    markdownComponents(
+        checkbox = { MarkdownCheckBox(it.content, it.node, it.typography.text) },
+        table = { AiMarkdownTable(it) }
+    )
+}
+
+/**
+ * 默认 M3 配色与排版下的 Markdown（读书笔记弹窗等非伴读气泡的内容）：与 [AiRichText]
+ * 共用同一套表格配置，表格里的长单元格同样换行显示，不再被省略号截断。
+ */
+@Composable
+internal fun AiMarkdown(
+    content: String,
+    modifier: Modifier = Modifier.fillMaxSize()
+) {
+    Markdown(
+        content = content,
+        modifier = modifier,
+        dimens = aiMarkdownDimens(),
+        components = rememberAiMarkdownComponents()
     )
 }
 
