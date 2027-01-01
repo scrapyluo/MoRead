@@ -6,6 +6,7 @@ import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatRole
 import com.mozhi.reader.core.database.dao.ChatDao
 import com.mozhi.reader.core.diag.trace.ApiTraceContext
+import com.mozhi.reader.core.diag.trace.TracePolicy
 import com.mozhi.reader.core.diag.trace.TracePurpose
 import com.mozhi.reader.core.database.entity.ModelRole
 import javax.inject.Inject
@@ -55,19 +56,22 @@ class RollingSummarizer @Inject constructor(
             throw error
         }
 
+        val trace = if (TracePolicy.isCompanionType(refreshed.type)) {
+            ApiTraceContext(
+                conversationId = conversationId,
+                purpose = TracePurpose.ROLLING_SUMMARY,
+                callSite = "RollingSummarizer"
+            )
+        } else {
+            null
+        }
         val summary = try {
             resolved.client.chat(
                 messages = listOf(
                     ChatMessage(ChatRole.SYSTEM, SYSTEM_PROMPT),
                     ChatMessage(ChatRole.USER, userPrompt(refreshed.rollingSummary, work))
                 ),
-                options = resolved.options.copy(
-                    trace = ApiTraceContext(
-                        conversationId = conversationId,
-                        purpose = TracePurpose.ROLLING_SUMMARY,
-                        callSite = "RollingSummarizer"
-                    )
-                )
+                options = resolved.options.copy(trace = trace)
             )
         } catch (cancelled: CancellationException) {
             throw cancelled

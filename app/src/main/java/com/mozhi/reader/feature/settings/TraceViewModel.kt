@@ -12,6 +12,8 @@ import com.mozhi.reader.core.diag.trace.GitHubTraceSettings
 import com.mozhi.reader.core.diag.trace.GitHubTraceSettingsStore
 import com.mozhi.reader.core.diag.trace.SessionTraceStore
 import com.mozhi.reader.core.diag.trace.TraceBundleBuilder
+import com.mozhi.reader.core.diag.trace.TracePassphraseStore
+import com.mozhi.reader.core.diag.trace.TracePolicy
 import com.mozhi.reader.core.diag.trace.TraceCrypto
 import com.mozhi.reader.core.diag.trace.TraceSummary
 import com.mozhi.reader.core.diag.trace.TraceUploadScheduler
@@ -37,6 +39,7 @@ data class TraceUiState(
     val traces: List<TraceItem> = emptyList(),
     val settings: GitHubTraceSettings = GitHubTraceSettings(),
     val hasToken: Boolean = false,
+    val hasDefaultPassphrase: Boolean = false,
     val working: Boolean = false,
     val loading: Boolean = true,
     val status: String? = null,
@@ -51,9 +54,15 @@ class TraceViewModel @Inject constructor(
     private val chatDao: ChatDao,
     private val settingsStore: GitHubTraceSettingsStore,
     private val gitHub: GitHubTraceClient,
-    private val bundleBuilder: TraceBundleBuilder
+    private val bundleBuilder: TraceBundleBuilder,
+    private val passphraseStore: TracePassphraseStore
 ) : ViewModel() {
-    private val _state = MutableStateFlow(TraceUiState(hasToken = settingsStore.pat() != null))
+    private val _state = MutableStateFlow(
+        TraceUiState(
+            hasToken = settingsStore.pat() != null,
+            hasDefaultPassphrase = passphraseStore.defaultPassphrase() != null
+        )
+    )
     val state: StateFlow<TraceUiState> = _state.asStateFlow()
     private val workManager = WorkManager.getInstance(context)
     private var uploadJob: Job? = null
@@ -78,9 +87,13 @@ class TraceViewModel @Inject constructor(
     private suspend fun reload() {
         _state.update { it.copy(loading = true) }
         val items = withContext(Dispatchers.IO) {
-            store.listSummaries().map { summary ->
+            store.listSummaries().mapNotNull { summary ->
                 val conversation = runCatching { chatDao.getConversation(summary.conversationId) }.getOrNull()
-                TraceItem(summary, conversation?.title ?: "会话 #${summary.conversationId}")
+                if (!TracePolicy.isCompanionType(conversation?.type)) {
+                    null
+                } else {
+                    TraceItem(summary, conversation?.title ?: "会话 #${summary.conversationId}")
+                }
             }
         }
         _state.update { it.copy(traces = items, loading = false) }
@@ -170,11 +183,8 @@ class TraceViewModel @Inject constructor(
         }
     }
 
-    fun upload(item: TraceItem, passphrase: String) {
-        if (passphrase.length < MIN_PASSPHRASE) {
-            _state.update { it.copy(error = "口令至少 $MIN_PASSPHRASE 位") }
-            return
-        }
+    fun upload(item: TraceItem, passphrase: String?) {
+        val effective = resolvePassphrase(passphrase) ?: return
         val settings = _state.value.settings
         if (!settings.configured || settingsStore.pat().isNullOrBlank()) {
             _state.update { it.copy(error = "请先配置私有 GitHub 仓库和 Token") }
@@ -184,7 +194,7 @@ class TraceViewModel @Inject constructor(
         uploadJob = viewModelScope.launch {
             _state.update { it.copy(working = true, status = "正在打包并加密", error = null, result = null) }
             runCatching {
-                val encrypted = withContext(Dispatchers.IO) { buildEncrypted(item, passphrase) }
+                val encrypted = withContext(Dispatchers.IO) { buildEncrypted(item, effective) }
                 TraceUploadScheduler.enqueue(context, encrypted, item.summary.traceId, item.summary.conversationId)
             }.onSuccess {
                 _state.update { it.copy(status = "已加入上传队列", working = false) }
@@ -234,15 +244,12 @@ class TraceViewModel @Inject constructor(
         }
     }
 
-    fun exportEncrypted(item: TraceItem, passphrase: String, uri: Uri) {
-        if (passphrase.length < MIN_PASSPHRASE) {
-            _state.update { it.copy(error = "口令至少 $MIN_PASSPHRASE 位") }
-            return
-        }
+    fun exportEncrypted(item: TraceItem, passphrase: String?, uri: Uri) {
+        val effective = resolvePassphrase(passphrase) ?: return
         viewModelScope.launch {
             _state.update { it.copy(working = true, status = "正在生成加密包", error = null, result = null) }
             runCatching {
-                val encrypted = withContext(Dispatchers.IO) { buildEncrypted(item, passphrase) }
+                val encrypted = withContext(Dispatchers.IO) { buildEncrypted(item, effective) }
                 withContext(Dispatchers.IO) {
                     context.contentResolver.openOutputStream(uri)?.use { out ->
                         encrypted.inputStream().use { input -> input.copyTo(out) }
@@ -254,6 +261,39 @@ class TraceViewModel @Inject constructor(
             }.onFailure { error ->
                 _state.update { it.copy(working = false, status = null, error = error.message ?: "保存失败") }
             }
+        }
+    }
+
+    fun saveDefaultPassphrase(value: String) {
+        if (value.length < MIN_PASSPHRASE) {
+            _state.update { it.copy(error = "默认口令至少 $MIN_PASSPHRASE 位") }
+            return
+        }
+        passphraseStore.saveDefault(value)
+        _state.update {
+            it.copy(hasDefaultPassphrase = true, result = "默认加密口令已保存", error = null)
+        }
+    }
+
+    fun clearDefaultPassphrase() {
+        passphraseStore.clearDefault()
+        _state.update {
+            it.copy(hasDefaultPassphrase = false, result = "默认加密口令已清除", error = null)
+        }
+    }
+
+    private fun resolvePassphrase(override: String?): String? {
+        val custom = override?.takeIf { it.isNotBlank() }
+        if (custom != null) {
+            if (custom.length < MIN_PASSPHRASE) {
+                _state.update { it.copy(error = "口令至少 $MIN_PASSPHRASE 位") }
+                return null
+            }
+            return custom
+        }
+        return passphraseStore.defaultPassphrase() ?: run {
+            _state.update { it.copy(error = "请先在会话追踪页设置默认加密口令") }
+            null
         }
     }
 

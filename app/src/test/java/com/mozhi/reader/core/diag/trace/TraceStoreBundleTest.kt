@@ -89,6 +89,14 @@ class TraceStoreBundleTest {
             assertEquals(70L, summary.usage.cachedTokens)
             assertEquals(0, summary.usageMissingCalls)
 
+            val callEntries = store.listCalls(7L, summary.traceId)
+            assertEquals(1, callEntries.size)
+            assertEquals("gpt-test", callEntries.single().meta.model)
+            val callBody = store.loadCallBody(7L, summary.traceId, callEntries.single().dirName)
+            assertTrue(callBody.requestText!!.contains("gpt-test"))
+            assertTrue(callBody.responseText!!.contains("[DONE]"))
+            assertEquals("response.sse", callBody.responseFileName)
+
             val zip = builder.build(summary, generatedAt = 1234)
             assertTrue(zip.isFile)
             val entries = mutableMapOf<String, String>()

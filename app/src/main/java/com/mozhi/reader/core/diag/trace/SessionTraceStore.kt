@@ -21,6 +21,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
 
 /**
  * 会话级完整追踪仓库。与 ApiCallLogStore 的 200 条诊断日志完全分开：
@@ -106,6 +109,12 @@ class SessionTraceStore @Inject constructor(
                 } else {
                     null
                 }
+                val model = requestBody?.let { body ->
+                    runCatching {
+                        val root = json.parseToJsonElement(body).jsonObject
+                        (root["model"] as? JsonPrimitive)?.contentOrNull
+                    }.getOrNull()
+                }
                 val meta = TraceCallMeta(
                     traceId = trace.segment.traceId,
                     conversationId = context.conversationId,
@@ -117,6 +126,7 @@ class SessionTraceStore @Inject constructor(
                     modelRole = context.modelRole,
                     method = method,
                     url = url,
+                    model = model,
                     streaming = streaming,
                     requestBytes = requestBytes,
                     requestTruncated = requestTruncated,
@@ -168,6 +178,39 @@ class SessionTraceStore @Inject constructor(
             }
         }.sortedByDescending { it.lastCallAt }
     }
+
+    fun getSummary(conversationId: Long, traceId: String): TraceSummary? =
+        summarize(conversationId, traceDir(conversationId, traceId))
+
+    /** 只读 meta，供详情页先渲染列表；请求/响应正文由 [loadCallBody] 按需读取。 */
+    fun listCalls(conversationId: Long, traceId: String): List<TraceCallEntry> {
+        val callsDir = File(traceDir(conversationId, traceId), "calls")
+        return callsDir.listFiles { file -> file.isDirectory }.orEmpty().mapNotNull { callDir ->
+            val meta = runCatching {
+                json.decodeFromString(TraceCallMeta.serializer(), File(callDir, "meta.json").readText())
+            }.getOrNull() ?: return@mapNotNull null
+            TraceCallEntry(callDir.name, meta)
+        }.sortedBy { it.meta.startedAt }
+    }
+
+    fun loadCallBody(conversationId: Long, traceId: String, dirName: String): TraceCallBody {
+        require(dirName == File(dirName).name) { "无效的调用目录" }
+        val callDir = File(File(traceDir(conversationId, traceId), "calls"), dirName)
+        val meta = runCatching {
+            json.decodeFromString(TraceCallMeta.serializer(), File(callDir, "meta.json").readText())
+        }.getOrNull()
+        val requestName = meta?.requestFile ?: "request.json"
+        val responseName = meta?.responseFile
+            ?: listOf("response.sse", "response.json").firstOrNull { File(callDir, it).isFile }
+        return TraceCallBody(
+            requestText = readIfExists(File(callDir, requestName)),
+            responseText = responseName?.let { readIfExists(File(callDir, it)) },
+            responseFileName = responseName
+        )
+    }
+
+    private fun readIfExists(file: File): String? =
+        runCatching { file.takeIf(File::isFile)?.readText() }.getOrNull()
 
     private fun summarize(conversationId: Long, traceDir: File): TraceSummary? {
         val segment = runCatching {

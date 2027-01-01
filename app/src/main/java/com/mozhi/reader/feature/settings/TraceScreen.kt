@@ -55,28 +55,37 @@ import java.util.Locale
 @Composable
 fun TraceScreen(
     onBack: () -> Unit,
+    onOpenDetail: (TraceItem) -> Unit,
     viewModel: TraceViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var selected by remember { mutableStateOf<TraceItem?>(null) }
     var showGitHub by remember { mutableStateOf(false) }
+    var showPassphrase by remember { mutableStateOf(false) }
 
     MoReadSecondaryPage(
         title = "会话追踪",
         onBack = onBack,
-        subtitle = "完整记录一次会话的请求与响应，加密后上传私有仓库"
+        subtitle = "仅记录书内伴读与书库伴读会话；完整请求/响应加密后上传私有仓库"
     ) {
         item {
             MoReadSection(
                 title = "采集",
                 icon = Icons.Outlined.Storage,
-                footer = "开启后会保存完整请求、工具结果和流式响应，只存在本机；选中的会话需要你输入口令后才会加密上传。内容可能包含书籍正文、笔记和角色设定。"
+                footer = "只记录书内伴读（COMPANION）与书库伴读（LIBRARY_COMPANION）；翻译、提问、解析等会话不记录。内容可能包含书籍正文、笔记和角色设定，上传前会整包加密。"
             ) {
                 MoReadSwitchRow(
                     title = "完整记录会话调用",
                     subtitle = if (state.enabled) "正在记录；关闭再开启会开始新的片段" else "默认关闭；旧日志无法补录",
                     checked = state.enabled,
                     onCheckedChange = viewModel::setEnabled
+                )
+                HorizontalDivider()
+                MoReadRow(
+                    title = "默认加密口令",
+                    subtitle = if (state.hasDefaultPassphrase) "已设置；上传/导出自动使用" else "未设置；上传前需要设置一次",
+                    icon = Icons.Outlined.Key,
+                    onClick = { showPassphrase = true }
                 )
                 HorizontalDivider()
                 MoReadRow(
@@ -104,7 +113,7 @@ fun TraceScreen(
 
         item {
             Text(
-                text = if (state.loading) "正在读取本地追踪…" else "已记录的会话（${state.traces.size}）",
+                text = if (state.loading) "正在读取本地追踪…" else "已记录的伴读会话（${state.traces.size}）",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 4.dp, top = 6.dp, bottom = 2.dp)
@@ -114,7 +123,7 @@ fun TraceScreen(
         if (!state.loading && state.traces.isEmpty()) {
             item {
                 Text(
-                    text = if (state.enabled) "还没有记录。发一条 AI 消息后再回来。" else "开启「完整记录会话调用」后，新的 AI 调用会出现在这里。",
+                    text = if (state.enabled) "还没有记录。和伴读聊一句后再回来；翻译、提问、解析不会出现在这里。" else "开启「完整记录会话调用」后，新的伴读调用会出现在这里。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp)
@@ -124,12 +133,16 @@ fun TraceScreen(
 
         items(state.traces.size, key = { state.traces[it].summary.traceId }) { index ->
             val item = state.traces[index]
-            TraceCard(item, onClick = { selected = item })
+            TraceCard(
+                item = item,
+                onOpenDetail = { onOpenDetail(item) },
+                onUpload = { selected = item }
+            )
         }
     }
 
     selected?.let { item ->
-        TraceDetailDialog(
+        TraceUploadDialog(
             item = item,
             state = state,
             onDismiss = { selected = null },
@@ -139,6 +152,18 @@ fun TraceScreen(
                 viewModel.delete(item)
                 selected = null
             }
+        )
+    }
+
+    if (showPassphrase) {
+        TracePassphraseDialog(
+            hasDefaultPassphrase = state.hasDefaultPassphrase,
+            onDismiss = { showPassphrase = false },
+            onSave = { value ->
+                viewModel.saveDefaultPassphrase(value)
+                showPassphrase = false
+            },
+            onClear = viewModel::clearDefaultPassphrase
         )
     }
 
@@ -172,12 +197,14 @@ private fun MessageCard(message: String, isError: Boolean) {
 }
 
 @Composable
-private fun TraceCard(item: TraceItem, onClick: () -> Unit) {
+private fun TraceCard(
+    item: TraceItem,
+    onOpenDetail: () -> Unit,
+    onUpload: () -> Unit
+) {
     val summary = item.summary
     FrostedSurface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp)
     ) {
         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
@@ -227,28 +254,37 @@ private fun TraceCard(item: TraceItem, onClick: () -> Unit) {
                     modifier = Modifier.padding(top = 4.dp)
                 )
             }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = onOpenDetail) { Text("查看详情") }
+                TextButton(onClick = onUpload) { Text("上传会话") }
+            }
         }
     }
 }
 
 @Composable
-private fun TraceDetailDialog(
+private fun TraceUploadDialog(
     item: TraceItem,
     state: TraceUiState,
     onDismiss: () -> Unit,
-    onUpload: (String) -> Unit,
-    onExport: (String, android.net.Uri) -> Unit,
+    onUpload: (String?) -> Unit,
+    onExport: (String?, android.net.Uri) -> Unit,
     onDelete: () -> Unit
 ) {
-    // 口令不放进 rememberSaveable：避免配置变更/进程恢复时被系统 Bundle 持久化。
+    // 自定义口令不放进 rememberSaveable：避免配置变更/进程恢复时被系统 Bundle 持久化。
+    var useCustom by remember { mutableStateOf(false) }
     var passphrase by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
     val summary = item.summary
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream")
-    ) { uri -> if (uri != null) onExport(passphrase, uri) }
-    val canSubmit = passphrase.length >= 8 && passphrase == confirm && !state.working
+    ) { uri -> if (uri != null) onExport(if (useCustom) passphrase else null, uri) }
+    val customValid = passphrase.length >= 8 && passphrase == confirm
+    val canSubmit = !state.working && (!useCustom || customValid) && (useCustom || state.hasDefaultPassphrase)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -291,27 +327,39 @@ private fun TraceDetailDialog(
                     )
                 }
                 Text(
-                    "整包会用你的口令加密后上传。内容可能包含书籍正文、笔记和角色设定；口令不会保存、不会上传，忘记后只能从本机重新加密。",
+                    if (state.hasDefaultPassphrase) {
+                        "将使用已保存的默认口令加密；口令不会上传，电脑端需使用同一口令解密。修改默认口令后，旧密文仍需旧口令。"
+                    } else {
+                        "还没有默认加密口令。请先在「会话追踪」页设置一次，或本次使用自定义口令。"
+                    },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (state.hasDefaultPassphrase) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
                 )
-                OutlinedTextField(
-                    value = passphrase,
-                    onValueChange = { passphrase = it },
-                    label = { Text("加密口令（至少 8 位，建议 12 位以上）") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth()
+                MoReadSwitchRow(
+                    title = "本次使用自定义口令",
+                    subtitle = "默认关闭；仅对这次上传/导出生效",
+                    checked = useCustom,
+                    onCheckedChange = { useCustom = it }
                 )
-                OutlinedTextField(
-                    value = confirm,
-                    onValueChange = { confirm = it },
-                    label = { Text("再输入一次口令") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    isError = confirm.isNotEmpty() && passphrase != confirm,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                if (useCustom) {
+                    OutlinedTextField(
+                        value = passphrase,
+                        onValueChange = { passphrase = it },
+                        label = { Text("本次口令（至少 8 位）") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = confirm,
+                        onValueChange = { confirm = it },
+                        label = { Text("再输入一次本次口令") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        isError = confirm.isNotEmpty() && passphrase != confirm,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 state.status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
                 state.result?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 state.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
@@ -338,7 +386,7 @@ private fun TraceDetailDialog(
                     enabled = canSubmit
                 ) { Text("保存加密包") }
                 TextButton(
-                    onClick = { onUpload(passphrase) },
+                    onClick = { onUpload(if (useCustom) passphrase else null) },
                     enabled = canSubmit && state.settings.configured && state.hasToken
                 ) { Text("上传到 GitHub") }
             }
@@ -362,6 +410,72 @@ private fun TraceDetailDialog(
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("取消") } }
         )
     }
+}
+
+@Composable
+private fun TracePassphraseDialog(
+    hasDefaultPassphrase: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+    onClear: () -> Unit
+) {
+    var passphrase by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    val canSave = passphrase.length >= 8 && passphrase == confirm
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("默认加密口令") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()).heightIn(max = 420.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    "设置一次后，上传/导出会自动使用它，不再每次输入。口令只保存在本机加密存储中，不会上传或写进追踪包；电脑端需使用同一口令解密。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (hasDefaultPassphrase) {
+                    Text(
+                        "当前已设置默认口令。修改后，之前用旧口令加密的密文仍需旧口令解密。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                OutlinedTextField(
+                    value = passphrase,
+                    onValueChange = { passphrase = it },
+                    label = { Text("默认口令（至少 8 位，建议 12 位以上）") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = confirm,
+                    onValueChange = { confirm = it },
+                    label = { Text("再输入一次默认口令") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    isError = confirm.isNotEmpty() && passphrase != confirm,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (hasDefaultPassphrase) {
+                    TextButton(onClick = {
+                        onClear()
+                        onDismiss()
+                    }) { Text("清除默认口令", color = MaterialTheme.colorScheme.error) }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(passphrase) },
+                enabled = canSave
+            ) { Text("保存") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
+    )
 }
 
 @Composable

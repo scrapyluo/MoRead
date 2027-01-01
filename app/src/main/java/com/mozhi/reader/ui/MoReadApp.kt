@@ -107,6 +107,7 @@ import com.mozhi.reader.feature.settings.AiAndCompanionSettingsScreen
 import com.mozhi.reader.feature.settings.AiServiceScreen
 import com.mozhi.reader.feature.settings.AnnotationPromptSettingsScreen
 import com.mozhi.reader.feature.settings.ApiLogScreen
+import com.mozhi.reader.feature.settings.TraceCallsScreen
 import com.mozhi.reader.feature.settings.TraceScreen
 import com.mozhi.reader.feature.settings.AppUpdatePrompt
 import com.mozhi.reader.feature.settings.BackupSettingsScreen
@@ -485,7 +486,17 @@ fun MoReadApp(
                     )
                 }
                 settingsComposable("api-traces", navController) {
-                    TraceScreen(onBack = navController::popBackStack)
+                    TraceScreen(
+                        onBack = navController::popBackStack,
+                        onOpenDetail = { item ->
+                            navController.navigate(
+                                "api-traces/${item.summary.conversationId}/${item.summary.traceId}"
+                            )
+                        }
+                    )
+                }
+                settingsComposable("api-traces/{conversationId}/{traceId}", navController) {
+                    TraceCallsScreen(onBack = navController::popBackStack)
                 }
                 settingsComposable("usage-log", navController) {
                     com.mozhi.reader.feature.settings.UsageLogScreen(onBack = navController::popBackStack)

@@ -86,6 +86,7 @@ data class TraceCallMeta(
     val modelRole: String? = null,
     val method: String,
     val url: String,
+    val model: String? = null,
     val status: Int = 0,
     val streaming: Boolean = false,
     val finishedAt: Long? = null,
@@ -107,6 +108,19 @@ data class TraceCallMeta(
     val redactions: Int = 0,
     val requestFile: String? = null,
     val responseFile: String? = null
+)
+
+/** 详情页列表项：目录名用于按需读取请求/响应正文。 */
+data class TraceCallEntry(
+    val dirName: String,
+    val meta: TraceCallMeta
+)
+
+/** 详情页展开时读取的完整正文；null 表示该文件不存在。 */
+data class TraceCallBody(
+    val requestText: String?,
+    val responseText: String?,
+    val responseFileName: String?
 )
 
 /** 从原始 usage 中提取的展示字段；null 表示该调用/该字段缺失，不做猜测。 */

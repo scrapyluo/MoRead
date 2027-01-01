@@ -13,6 +13,7 @@ import com.mozhi.reader.ai.client.ResolvedChatClient
 import com.mozhi.reader.ai.client.ToolCall
 import com.mozhi.reader.ai.client.ToolSpec
 import com.mozhi.reader.core.diag.trace.ApiTraceContext
+import com.mozhi.reader.core.diag.trace.TracePolicy
 import com.mozhi.reader.core.diag.trace.TracePurpose
 import com.mozhi.reader.ai.memory.RollingSummarizer
 import com.mozhi.reader.core.database.dao.ChatDao
@@ -374,14 +375,18 @@ class AgentLoop @Inject constructor(
             val activeStreamer = if (usePlanner) plannerStreamer!! else mainStreamer
             val activeHistory = if (usePlanner) plannerRequestHistory(history, plannerSystem) else history
             val roundId = UUID.randomUUID().toString()
-            val trace = ApiTraceContext(
-                conversationId = conversationId,
-                purpose = usagePurpose
-                    ?: if (usePlanner) TracePurpose.TOOL_PLANNER else TracePurpose.MAIN_ANSWER,
-                roundId = roundId,
-                callSite = usageCallSite
-                    ?: if (usePlanner) "AgentLoop.planner" else "AgentLoop.main"
-            )
+            val trace = if (TracePolicy.isCompanionType(conversation?.type)) {
+                ApiTraceContext(
+                    conversationId = conversationId,
+                    purpose = usagePurpose
+                        ?: if (usePlanner) TracePurpose.TOOL_PLANNER else TracePurpose.MAIN_ANSWER,
+                    roundId = roundId,
+                    callSite = usageCallSite
+                        ?: if (usePlanner) "AgentLoop.planner" else "AgentLoop.main"
+                )
+            } else {
+                null
+            }
             emit(AgentEvent.RoundStarted(roundId))
             val text = StringBuilder()
             // 思维链按轮累积：它属于「这一条回复是怎么想出来的」，跟着该轮的 assistant 消息落库。
@@ -492,7 +497,7 @@ class AgentLoop @Inject constructor(
         byName: Map<String, AgentTool>,
         failedCalls: MutableSet<String>,
         history: MutableList<ChatMessage>,
-        trace: ApiTraceContext
+        trace: ApiTraceContext?
     ) {
         val results = executeTools(calls, byName, failedCalls, trace)
         calls.forEachIndexed { index, call ->

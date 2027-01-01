@@ -7,6 +7,7 @@ import com.mozhi.reader.ai.client.ChatApiClient
 import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatOptions
 import com.mozhi.reader.core.diag.trace.ApiTraceContext
+import com.mozhi.reader.core.diag.trace.TracePolicy
 import com.mozhi.reader.core.diag.trace.TracePurpose
 import com.mozhi.reader.ai.client.ChatRole
 import com.mozhi.reader.core.database.dao.ChatDao
@@ -183,6 +184,15 @@ class MemoryConsolidator @Inject constructor(
             return MemoryConsolidationOutcome.Failed(error)
         }
 
+        val trace = if (TracePolicy.isCompanionType(conversation.type)) {
+            ApiTraceContext(
+                conversationId = conversationId,
+                purpose = TracePurpose.MEMORY_CONSOLIDATION,
+                callSite = "MemoryConsolidator"
+            )
+        } else {
+            null
+        }
         var batches = 0
         var memories = 0
         return try {
@@ -197,7 +207,8 @@ class MemoryConsolidator @Inject constructor(
                         memorySettings = memorySettings,
                         cheapClient = cheap.client,
                         cheapOptions = cheap.options,
-                        embedClient = embedding.client
+                        embedClient = embedding.client,
+                        trace = trace
                     )
                 }
                 chatDao.advanceMemoryConsolidationWatermark(conversationId, batch.throughMessageId)
@@ -227,13 +238,9 @@ class MemoryConsolidator @Inject constructor(
         memorySettings: CompanionMemorySettings,
         cheapClient: ChatApiClient,
         cheapOptions: ChatOptions,
-        embedClient: ChatApiClient
+        embedClient: ChatApiClient,
+        trace: ApiTraceContext?
     ): Int {
-        val trace = ApiTraceContext(
-            conversationId = conversationId,
-            purpose = TracePurpose.MEMORY_CONSOLIDATION,
-            callSite = "MemoryConsolidator"
-        )
         val tracedOptions = cheapOptions.copy(trace = trace)
         val summaries = summarize(batch, cheapClient, tracedOptions)
         if (summaries.isEmpty()) return 0
@@ -313,7 +320,7 @@ class MemoryConsolidator @Inject constructor(
         maskId: Long,
         sourceChapterIndex: Int,
         sourceCharOffset: Int,
-        trace: ApiTraceContext
+        trace: ApiTraceContext?
     ): Int {
         val box = vectorStore.boxFor(MemoryEntry::class.java)
         val now = System.currentTimeMillis()
