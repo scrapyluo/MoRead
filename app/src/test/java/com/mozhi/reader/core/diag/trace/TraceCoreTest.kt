@@ -269,6 +269,20 @@ class TraceCoreTest {
         assertEquals(TracePurpose.MAIN_ANSWER, meta(finish = "stop").displayPurpose())
         assertEquals(TracePurpose.TOOL_PLANNER, meta(purpose = TracePurpose.TOOL_PLANNER, finish = "tool_use").displayPurpose())
         assertEquals(TracePurpose.MAIN_TOOL_ROUND, meta(purpose = TracePurpose.MAIN_TOOL_ROUND, finish = "tool_calls").displayPurpose())
+        // Old rerank/embedding calls inside a planner tool round inherited tool_planner.
+        assertEquals(
+            TracePurpose.RERANK,
+            meta(purpose = TracePurpose.TOOL_PLANNER, url = "https://open.cherryin.net/v1/rerank").displayPurpose()
+        )
+        assertEquals(
+            TracePurpose.EMBEDDING,
+            meta(purpose = TracePurpose.TOOL_PLANNER, url = "https://relay.example/v1/embeddings").displayPurpose()
+        )
+        // Non-chat purposes keep their own label even when their request uses an embedding endpoint.
+        assertEquals(
+            TracePurpose.MEMORY_CONSOLIDATION,
+            meta(purpose = TracePurpose.MEMORY_CONSOLIDATION, url = "https://relay.example/v1/embeddings").displayPurpose()
+        )
     }
 
     @Test

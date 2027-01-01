@@ -157,18 +157,34 @@ class TraceStoreBundleTest {
                 "3",
                 """{"traceId":"$traceId","conversationId":7,"startedAt":1003,"purpose":"main_answer","method":"POST","url":"https://relay.example/v1/chat/completions","model":"deepseek-flash","status":200,"finishReason":"stop","usageMissing":false}"""
             )
+            writeCall(
+                "4",
+                """{"traceId":"$traceId","conversationId":7,"startedAt":1004,"purpose":"tool_planner","method":"POST","url":"https://open.cherryin.net/v1/rerank","model":"qwen/qwen3-reranker-8b","status":200,"usageMissing":false}"""
+            )
+            writeCall(
+                "5",
+                """{"traceId":"$traceId","conversationId":7,"startedAt":1005,"purpose":"tool_planner","method":"POST","url":"https://relay.example/v1/messages","model":"claude-haiku-5-5","status":200,"finishReason":"tool_use","usageMissing":false}"""
+            )
 
             val summary = store.listSummaries().single()
             assertEquals(
                 mapOf(
                     TracePurpose.MAIN_TOOL_ROUND to 1,
-                    TracePurpose.RERANK to 1,
-                    TracePurpose.MAIN_ANSWER to 1
+                    TracePurpose.RERANK to 2,
+                    TracePurpose.MAIN_ANSWER to 1,
+                    TracePurpose.TOOL_PLANNER to 1
                 ),
                 summary.purposes
             )
+            val expectedPurposes = listOf(
+                TracePurpose.MAIN_TOOL_ROUND,
+                TracePurpose.RERANK,
+                TracePurpose.MAIN_ANSWER,
+                TracePurpose.RERANK,
+                TracePurpose.TOOL_PLANNER
+            )
             assertEquals(
-                listOf(TracePurpose.MAIN_TOOL_ROUND, TracePurpose.RERANK, TracePurpose.MAIN_ANSWER),
+                expectedPurposes,
                 store.listCalls(7L, traceId).map { it.meta.displayPurpose() }
             )
 
@@ -193,7 +209,7 @@ class TraceStoreBundleTest {
             val lenient = Json { ignoreUnknownKeys = true }
             val manifest = lenient.decodeFromString(TraceManifest.serializer(), entries.getValue("manifest.json"))
             assertEquals(
-                listOf(TracePurpose.MAIN_TOOL_ROUND, TracePurpose.RERANK, TracePurpose.MAIN_ANSWER),
+                expectedPurposes,
                 manifest.calls.map { it.purpose }
             )
             assertEquals(
@@ -203,6 +219,10 @@ class TraceStoreBundleTest {
             assertEquals(
                 TracePurpose.RERANK,
                 lenient.decodeFromString(TraceCallMeta.serializer(), entries.getValue("calls/2/meta.json")).purpose
+            )
+            assertEquals(
+                TracePurpose.RERANK,
+                lenient.decodeFromString(TraceCallMeta.serializer(), entries.getValue("calls/4/meta.json")).purpose
             )
         } finally {
             scope.cancel()

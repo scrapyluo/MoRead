@@ -122,17 +122,22 @@ data class TraceCallMeta(
 )
 
 private val TOOL_CALL_FINISH_REASONS = setOf("tool_calls", "tool_use", "function_call")
+private val CHAT_PURPOSES = setOf(
+    TracePurpose.MAIN_ANSWER,
+    TracePurpose.MAIN_TOOL_ROUND,
+    TracePurpose.TOOL_PLANNER
+)
 
 /**
  * Effective purpose for display and summaries. Older trace files recorded every main-model
  * round as [TracePurpose.MAIN_ANSWER] (including tool rounds) and nested rerank/embedding calls
- * inherited their parent round's purpose; fall back to response/URL hints for those.
+ * inherited their parent round's purpose (main or planner); fall back to response/URL hints.
  */
 fun TraceCallMeta.displayPurpose(): TracePurpose = when {
-    purpose != TracePurpose.MAIN_ANSWER -> purpose
-    finishReason in TOOL_CALL_FINISH_REASONS -> TracePurpose.MAIN_TOOL_ROUND
-    url.contains("rerank", ignoreCase = true) -> TracePurpose.RERANK
-    url.contains("embed", ignoreCase = true) -> TracePurpose.EMBEDDING
+    purpose == TracePurpose.MAIN_ANSWER && finishReason in TOOL_CALL_FINISH_REASONS ->
+        TracePurpose.MAIN_TOOL_ROUND
+    purpose in CHAT_PURPOSES && url.contains("rerank", ignoreCase = true) -> TracePurpose.RERANK
+    purpose in CHAT_PURPOSES && url.contains("embed", ignoreCase = true) -> TracePurpose.EMBEDDING
     else -> purpose
 }
 
