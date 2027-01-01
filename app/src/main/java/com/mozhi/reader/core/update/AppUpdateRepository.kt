@@ -180,20 +180,25 @@ class AppUpdateRepository @Inject constructor(
             val body = response.body
             val total = body.contentLength().takeIf { it > 0 }
                 ?: release.assetBytes.takeIf { it > 0 }
+            if (total == null) mutableState.value = mutableState.value.copy(downloadProgress = null)
             partial.outputStream().buffered().use { sink ->
                 body.byteStream().use { source ->
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    val buffer = ByteArray(DOWNLOAD_BUFFER_BYTES)
                     var copied = 0L
+                    var reportedAt = 0L
+                    var reportedProgress = -1f
                     while (true) {
                         val read = source.read(buffer)
                         if (read < 0) break
                         sink.write(buffer, 0, read)
                         copied += read
-                        mutableState.value = mutableState.value.copy(
-                            downloadProgress = total?.let {
-                                (copied.toFloat() / it).coerceIn(0f, 1f)
-                            }
-                        )
+                        val progress = total?.let { (copied.toFloat() / it).coerceIn(0f, 1f) } ?: continue
+                        val now = System.nanoTime() / 1_000_000
+                        if (shouldReportProgress(reportedProgress, progress, now - reportedAt)) {
+                            reportedAt = now
+                            reportedProgress = progress
+                            mutableState.value = mutableState.value.copy(downloadProgress = progress)
+                        }
                     }
                 }
             }
@@ -272,9 +277,24 @@ class AppUpdateRepository @Inject constructor(
     )
 
     private companion object {
+        const val DOWNLOAD_BUFFER_BYTES = 512 * 1024
         val JSON = Json { ignoreUnknownKeys = true }
     }
 }
+
+/**
+ * 下载进度回报节流：进度每前进 1% 且距上次至少 250ms，或距上次已满 1s 才回报一次。
+ * 网络分片可能远小于 1%（慢网）或连续到达（快网）；逐片刷新会让通知栏与界面每秒被刷新几百次。
+ */
+internal fun shouldReportProgress(lastReported: Float, progress: Float, elapsedMs: Long): Boolean {
+    if (lastReported < 0f) return true
+    if (elapsedMs >= PROGRESS_MAX_INTERVAL_MS) return true
+    return elapsedMs >= PROGRESS_MIN_INTERVAL_MS && progress - lastReported >= PROGRESS_STEP
+}
+
+private const val PROGRESS_STEP = 0.01f
+private const val PROGRESS_MIN_INTERVAL_MS = 250L
+private const val PROGRESS_MAX_INTERVAL_MS = 1_000L
 
 /** 足够覆盖项目版本号（v0.10.0-beta4 / 1.2.0-rc.1）的 SemVer 比较。 */
 internal fun compareVersionNames(left: String, right: String): Int {
