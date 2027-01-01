@@ -130,12 +130,21 @@ function Publish-GiteeRelease {
         } catch { }
     }
     if (-not $downloadUrl) {
-        $apkForward = $ApkPath.Replace("\", "/")
-        $uploaded = & $Curl -sS --fail-with-body -X POST `
-            -F "access_token=$Token" `
-            -F "file=@$apkForward" `
-            "$api/releases/$releaseId/attach_files"
-        if ($LASTEXITCODE -ne 0) { throw "Uploading the APK to Gitee failed: $(($uploaded -join "`n"))" }
+        # Gitee names the attachment after the uploaded file, so upload a copy named $AssetName.
+        $uploadDir = Join-Path ([System.IO.Path]::GetTempPath()) ("moread-gitee-" + [guid]::NewGuid().ToString("N"))
+        New-Item -ItemType Directory -Path $uploadDir | Out-Null
+        $uploadFile = Join-Path $uploadDir $AssetName
+        try {
+            Copy-Item -Path $ApkPath -Destination $uploadFile -Force
+            $uploadForward = $uploadFile.Replace("\", "/")
+            $uploaded = & $Curl -sS --fail-with-body -X POST `
+                -F "access_token=$Token" `
+                -F "file=@$uploadForward" `
+                "$api/releases/$releaseId/attach_files"
+            if ($LASTEXITCODE -ne 0) { throw "Uploading the APK to Gitee failed: $(($uploaded -join "`n"))" }
+        } finally {
+            Remove-Item -Path $uploadDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
         $downloadUrl = (($uploaded -join "`n") | ConvertFrom-Json).browser_download_url
         if (-not $downloadUrl) { throw "Gitee attachment upload returned no download URL." }
     }
