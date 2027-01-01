@@ -172,7 +172,14 @@ function Publish-GiteeRelease {
             if ($info.content -and $info.sha) {
                 $sha = $info.sha
                 $text = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(($info.content -replace '\s', '')))
-                $entries = @($text | ConvertFrom-Json)
+                # Windows PowerShell 5.1 wraps a piped JSON array in an extra array (@($text | ConvertFrom-Json)).
+                # Parse with -InputObject and flatten one level so an already nested feed is repaired too.
+                # Keep this file ASCII-only: Windows PowerShell 5.1 reads BOM-less UTF-8 as ANSI and can eat line breaks.
+                $parsed = ConvertFrom-Json -InputObject $text
+                foreach ($item in @($parsed)) {
+                    if ($null -eq $item) { continue }
+                    if ($item -is [System.Array]) { $entries += @($item) } else { $entries += $item }
+                }
             }
         } catch { }
     }
