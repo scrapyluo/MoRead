@@ -3,13 +3,21 @@ param(
     [string]$Notes = "",
     [switch]$SkipBuild,
     [switch]$NoOpen,
-    [string]$Repo = "scrapyluo/MoRead"
+    [switch]$SkipGitHub,
+    [switch]$SkipGitee,
+    [string]$Repo = "scrapyluo/MoRead",
+    [string]$GiteeRepo = "ggonak/moread-qa",
+    [string]$GiteeBranch = "master"
 )
 
-# Builds the side-by-side QA debug APK (com.mozhi.reader.qa) and publishes it as a GitHub
-# release so the in-app "App update" card can download and install it on the phone.
-# Set GITHUB_TOKEN (or GH_TOKEN) to create the release and upload the APK automatically;
-# without a token the script opens the prefilled "new release" page and prints the APK path.
+# Builds the side-by-side QA debug APK (com.mozhi.reader.qa) and publishes it so the in-app
+# "App update" card can download and install it on the phone:
+#   - GitHub release on $Repo (kept as the public mirror / fallback feed)
+#   - Gitee release + releases.json feed on $GiteeRepo (fast download in mainland China);
+#     when Gitee is enabled the QA build checks that feed via -PmoreadUpdateFeed.
+# Tokens: GITHUB_TOKEN (or GH_TOKEN) for GitHub; GITEE_TOKEN (or GITEE_ACCESS_TOKEN, or
+# .isolated-build/gitee-token) for Gitee. Without the GitHub token the script opens the
+# prefilled "new release" page and prints the APK path.
 
 $ErrorActionPreference = "Stop"
 # Decode native command output (git commit subjects) and our own stdout as UTF-8 on Windows PowerShell 5.1.
@@ -63,8 +71,130 @@ function Find-Aapt2 {
     return $null
 }
 
+function Resolve-GiteeToken {
+    $value = $env:GITEE_TOKEN
+    if (-not $value) { $value = $env:GITEE_ACCESS_TOKEN }
+    if (-not $value) {
+        $file = Join-Path $root ".isolated-build\gitee-token"
+        if (Test-Path $file) { $value = (Get-Content $file -Raw).Trim() }
+    }
+    return $value
+}
+
+# Publishes the APK to a Gitee release and maintains releases.json (GitHub-releases-shaped feed
+# consumed by the app). Returns the public download URL of the uploaded APK.
+function Publish-GiteeRelease {
+    param(
+        [string]$Curl,
+        [string]$Token,
+        [string]$Repo,
+        [string]$Branch,
+        [string]$ApkPath,
+        [string]$VersionName,
+        [string]$Tag,
+        [string]$Title,
+        [string]$Body,
+        [string]$AssetName
+    )
+    $api = "https://gitee.com/api/v5/repos/$Repo"
+    $releaseId = $null
+    $existing = & $Curl -sS --max-time 30 "$api/releases/tags/$Tag"
+    if ($LASTEXITCODE -eq 0 -and $existing) {
+        try {
+            $parsed = ($existing -join "`n") | ConvertFrom-Json
+            if ($parsed.id) { $releaseId = $parsed.id }
+        } catch { }
+    }
+    if (-not $releaseId) {
+        $created = & $Curl -sS --fail-with-body -X POST `
+            -d "access_token=$Token" `
+            --data-urlencode "tag_name=$Tag" `
+            --data-urlencode "name=$Title" `
+            --data-urlencode "body=$Body" `
+            -d "prerelease=true" `
+            --data-urlencode "target_commitish=$Branch" `
+            "$api/releases"
+        if ($LASTEXITCODE -ne 0) { throw "Creating the Gitee release failed: $(($created -join "`n"))" }
+        $releaseId = (($created -join "`n") | ConvertFrom-Json).id
+        if (-not $releaseId) { throw "Creating the Gitee release returned no id." }
+    }
+
+    # Upload the APK; on a retry reuse an attachment with the same name when it already exists.
+    $downloadUrl = $null
+    $attachments = & $Curl -sS --max-time 30 "$api/releases/$releaseId/attach_files"
+    if ($LASTEXITCODE -eq 0 -and $attachments) {
+        try {
+            $list = @((($attachments -join "`n") | ConvertFrom-Json))
+            $found = $list | Where-Object { $_.name -eq $AssetName } | Select-Object -First 1
+            if ($found) { $downloadUrl = $found.browser_download_url }
+        } catch { }
+    }
+    if (-not $downloadUrl) {
+        $apkForward = $ApkPath.Replace("\", "/")
+        $uploaded = & $Curl -sS --fail-with-body -X POST `
+            -F "access_token=$Token" `
+            -F "file=@$apkForward" `
+            "$api/releases/$releaseId/attach_files"
+        if ($LASTEXITCODE -ne 0) { throw "Uploading the APK to Gitee failed: $(($uploaded -join "`n"))" }
+        $downloadUrl = (($uploaded -join "`n") | ConvertFrom-Json).browser_download_url
+        if (-not $downloadUrl) { throw "Gitee attachment upload returned no download URL." }
+    }
+
+    # Maintain releases.json: newest entry first, replace an entry with the same tag on retry.
+    $entry = [ordered]@{
+        tag_name = $Tag
+        name = $Title
+        body = $Body
+        draft = $false
+        prerelease = $true
+        published_at = [DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")
+        assets = @([ordered]@{
+            name = $AssetName
+            browser_download_url = $downloadUrl
+            size = (Get-Item $ApkPath).Length
+        })
+    }
+    $entries = @()
+    $sha = $null
+    $contents = & $Curl -sS --max-time 30 "$api/contents/releases.json?ref=$Branch"
+    if ($LASTEXITCODE -eq 0 -and $contents) {
+        try {
+            $info = ($contents -join "`n") | ConvertFrom-Json
+            if ($info.content -and $info.sha) {
+                $sha = $info.sha
+                $text = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(($info.content -replace '\s', '')))
+                $entries = @($text | ConvertFrom-Json)
+            }
+        } catch { }
+    }
+    $all = @($entry) + @($entries | Where-Object { $_.tag_name -ne $Tag })
+    $items = @($all | ForEach-Object { ($_ | ConvertTo-Json -Depth 8 -Compress) })
+    $json = "[" + ($items -join ",") + "]"
+    $base64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))
+    $method = if ($sha) { "PUT" } else { "POST" }
+    $formArgs = @(
+        "-sS", "--fail-with-body", "-X", $method,
+        "-d", "access_token=$Token",
+        "--data-urlencode", "content=$base64",
+        "--data-urlencode", "message=release: $Tag",
+        "--data-urlencode", "branch=$Branch"
+    )
+    if ($sha) { $formArgs += @("-d", "sha=$sha") }
+    $formArgs += "$api/contents/releases.json"
+    $saved = & $Curl @formArgs
+    if ($LASTEXITCODE -ne 0) { throw "Updating Gitee releases.json failed: $(($saved -join "`n"))" }
+    return $downloadUrl
+}
+
 $counterFile = Join-Path $root ".isolated-build\qa-build-number"
 $apk = Join-Path $root ".isolated-build\app\outputs\apk\debug\app-debug.apk"
+$giteeToken = Resolve-GiteeToken
+if ($SkipGitee) { $giteeToken = $null }
+if (-not $SkipGitee -and -not $giteeToken) {
+    throw "GITEE_TOKEN is not set and .isolated-build/gitee-token is missing; pass -SkipGitee to publish to GitHub only."
+}
+$useGitee = [bool]$giteeToken
+$giteeFeedUrl = "https://gitee.com/$GiteeRepo/raw/$GiteeBranch/releases.json"
 
 if (-not $SkipBuild) {
     $lastNumber = 0
@@ -88,7 +218,9 @@ if (-not $SkipBuild) {
     Write-Host "JDK: $jdk"
     $env:JAVA_HOME = $jdk
     $env:ORG_GRADLE_PROJECT_moreadBuildDir = "../.isolated-build/app"
-    & (Join-Path $root "gradlew.bat") :app:assembleDebug "-PmoreadQaDebug=true" "-PmoreadQaBuild=$BuildNumber" "--console=plain"
+    $gradleArgs = @(":app:assembleDebug", "-PmoreadQaDebug=true", "-PmoreadQaBuild=$BuildNumber", "--console=plain")
+    if ($useGitee) { $gradleArgs += "-PmoreadUpdateFeed=$giteeFeedUrl" }
+    & (Join-Path $root "gradlew.bat") @gradleArgs
     if ($LASTEXITCODE -ne 0) { throw "Gradle build failed (exit $LASTEXITCODE)." }
 
     $counterDir = Split-Path $counterFile -Parent
@@ -119,63 +251,74 @@ if (-not $Notes) {
     $Notes = "QA debug build for device testing (package com.mozhi.reader.qa).`n`nCommit: $commit $subject"
 }
 $assetName = "MoRead-QA-$versionName.apk"
+$curl = Join-Path $env:SystemRoot "System32\curl.exe"
 
-$token = $env:GITHUB_TOKEN
-if (-not $token) { $token = $env:GH_TOKEN }
+if (-not $SkipGitHub) {
+    $token = $env:GITHUB_TOKEN
+    if (-not $token) { $token = $env:GH_TOKEN }
 
-if ($token) {
-    $curl = Join-Path $env:SystemRoot "System32\curl.exe"
-    $api = "https://api.github.com/repos/$Repo"
-    $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("moread-qa-release-" + [guid]::NewGuid().ToString("N") + ".json")
-    $payload = @{
-        tag_name = $tag
-        name = $title
-        body = $Notes
-        draft = $false
-        prerelease = $true
-    } | ConvertTo-Json -Compress
-    [System.IO.File]::WriteAllText($tmp, $payload, (New-Object System.Text.UTF8Encoding($false)))
-    try {
-        $created = & $curl -sS --fail-with-body -X POST `
+    if ($token) {
+        $api = "https://api.github.com/repos/$Repo"
+        $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("moread-qa-release-" + [guid]::NewGuid().ToString("N") + ".json")
+        $payload = @{
+            tag_name = $tag
+            name = $title
+            body = $Notes
+            draft = $false
+            prerelease = $true
+        } | ConvertTo-Json -Compress
+        [System.IO.File]::WriteAllText($tmp, $payload, (New-Object System.Text.UTF8Encoding($false)))
+        try {
+            $created = & $curl -sS --fail-with-body -X POST `
+                -H "Authorization: Bearer $token" `
+                -H "Accept: application/vnd.github+json" `
+                -H "X-GitHub-Api-Version: 2022-11-28" `
+                -H "Content-Type: application/json" `
+                --data-binary "@$tmp" `
+                "$api/releases"
+            $createExit = $LASTEXITCODE
+        } finally {
+            Remove-Item $tmp -ErrorAction SilentlyContinue
+        }
+        $releaseText = ($created -join "`n")
+        if ($createExit -ne 0) {
+            # A previous run may have created the release but failed before uploading the APK.
+            $existing = & $curl -sS --fail-with-body `
+                -H "Authorization: Bearer $token" `
+                -H "Accept: application/vnd.github+json" `
+                -H "X-GitHub-Api-Version: 2022-11-28" `
+                "$api/releases/tags/$tag"
+            if ($LASTEXITCODE -ne 0) { throw "Creating the GitHub release failed: $releaseText" }
+            $releaseText = ($existing -join "`n")
+        }
+        $release = $releaseText | ConvertFrom-Json
+        $uploadUrl = ($release.upload_url -replace '\{.*\}$', '')
+        $uploaded = & $curl -sS --fail-with-body -X POST `
             -H "Authorization: Bearer $token" `
             -H "Accept: application/vnd.github+json" `
-            -H "X-GitHub-Api-Version: 2022-11-28" `
-            -H "Content-Type: application/json" `
-            --data-binary "@$tmp" `
-            "$api/releases"
-        $createExit = $LASTEXITCODE
-    } finally {
-        Remove-Item $tmp -ErrorAction SilentlyContinue
+            -H "Content-Type: application/octet-stream" `
+            --data-binary "@$apk" `
+            ($uploadUrl + "?name=" + $assetName)
+        if ($LASTEXITCODE -ne 0) { throw "Uploading the APK failed: $(($uploaded -join "`n"))" }
+        Write-Host "GitHub: $($release.html_url)"
+    } else {
+        $encodedTitle = [uri]::EscapeDataString($title)
+        $encodedBody = [uri]::EscapeDataString($Notes)
+        $url = "https://github.com/$Repo/releases/new?tag=$tag&title=$encodedTitle&prerelease=true&body=$encodedBody"
+        Write-Host "GITHUB_TOKEN is not set. Publish the release manually:"
+        Write-Host "  1. Open: $url"
+        Write-Host "  2. Attach this APK: $apk"
+        Write-Host "  3. Publish the release (prerelease is fine)."
+        if (-not $NoOpen) { Start-Process $url }
     }
-    $releaseText = ($created -join "`n")
-    if ($createExit -ne 0) {
-        # A previous run may have created the release but failed before uploading the APK.
-        $existing = & $curl -sS --fail-with-body `
-            -H "Authorization: Bearer $token" `
-            -H "Accept: application/vnd.github+json" `
-            -H "X-GitHub-Api-Version: 2022-11-28" `
-            "$api/releases/tags/$tag"
-        if ($LASTEXITCODE -ne 0) { throw "Creating the GitHub release failed: $releaseText" }
-        $releaseText = ($existing -join "`n")
-    }
-    $release = $releaseText | ConvertFrom-Json
-    $uploadUrl = ($release.upload_url -replace '\{.*\}$', '')
-    $uploaded = & $curl -sS --fail-with-body -X POST `
-        -H "Authorization: Bearer $token" `
-        -H "Accept: application/vnd.github+json" `
-        -H "Content-Type: application/octet-stream" `
-        --data-binary "@$apk" `
-        ($uploadUrl + "?name=" + $assetName)
-    if ($LASTEXITCODE -ne 0) { throw "Uploading the APK failed: $(($uploaded -join "`n"))" }
-    Write-Host "Published: $($release.html_url)"
-    Write-Host "On the phone: Settings -> App update -> Check (or wait for the startup check)."
-} else {
-    $encodedTitle = [uri]::EscapeDataString($title)
-    $encodedBody = [uri]::EscapeDataString($Notes)
-    $url = "https://github.com/$Repo/releases/new?tag=$tag&title=$encodedTitle&prerelease=true&body=$encodedBody"
-    Write-Host "GITHUB_TOKEN is not set. Publish the release manually:"
-    Write-Host "  1. Open: $url"
-    Write-Host "  2. Attach this APK: $apk"
-    Write-Host "  3. Publish the release (prerelease is fine)."
-    if (-not $NoOpen) { Start-Process $url }
 }
+
+if ($useGitee) {
+    $giteeApkUrl = Publish-GiteeRelease -Curl $curl -Token $giteeToken -Repo $GiteeRepo -Branch $GiteeBranch `
+        -ApkPath $apk -VersionName $versionName -Tag $tag -Title $title -Body $Notes -AssetName $assetName
+    Write-Host "Gitee: https://gitee.com/$GiteeRepo/releases/tag/$tag"
+    Write-Host "Gitee feed: $giteeFeedUrl"
+    Write-Host "Gitee APK: $giteeApkUrl"
+}
+
+Write-Host "On the phone: Settings -> App update -> Check (or wait for the startup check)."
