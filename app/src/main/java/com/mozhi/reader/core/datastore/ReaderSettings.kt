@@ -139,6 +139,8 @@ data class ReaderSettings(
     /** 段落对照的译文语言（[com.mozhi.reader.core.dictionary.TranslationTarget.code]）。 */
     val translationTarget: String = com.mozhi.reader.core.dictionary.TranslationTarget.ZH_HANS.code,
     val wordAnnotationMode: com.mozhi.reader.core.dictionary.WordAnnotationMode = com.mozhi.reader.core.dictionary.WordAnnotationMode.INLINE,
+    /** 查词时优先显示的本地词典 id；为空、已删除或已停用时按「自动」（首本可用词典）处理。 */
+    val defaultDictionaryId: String? = null,
     val vocabulary: List<com.mozhi.reader.core.dictionary.VocabularyWord> = emptyList(),
     /**
      * 阅读页窗口亮度，0..1；[FOLLOW_SYSTEM_BRIGHTNESS] 表示跟随系统。

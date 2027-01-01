@@ -267,6 +267,15 @@ class LocalDictionaryRepository @Inject constructor(@ApplicationContext private 
         else if (!disabled.exists()) check(disabled.createNewFile()) { "无法停用词典" }
     } }
 
+    /** 自定义词典显示名称；默认词典按 id 关联，重命名不影响默认关系。 */
+    suspend fun rename(id: String, title: String): LocalDictionary = withContext(Dispatchers.IO) { mutations.withLock {
+        val dir = directory(id)
+        require(File(dir, "main.mdx").isFile) { "词典不存在" }
+        val cleaned = dictionaryCustomTitle(title)
+        File(dir, "title.txt").writeText(cleaned)
+        descriptor(dir)
+    } }
+
     /** Called on WebView's resource thread. Paths are keys inside MDD, never filesystem paths. */
     fun resource(id: String, path: String): ByteArray? {
         val dir = directory(id)
@@ -344,10 +353,23 @@ class LocalDictionaryRepository @Inject constructor(@ApplicationContext private 
     }
 }
 
+internal const val DICTIONARY_TITLE_MAX_LENGTH = 40
+private val DICTIONARY_TITLE_PLACEHOLDERS = setOf("title", "titlenohtmlcodeallowed", "untitled", "notitle")
+
+internal fun isPlaceholderDictionaryTitle(title: String): Boolean =
+    title.lowercase(java.util.Locale.ROOT).replace(Regex("[^a-z0-9]"), "") in DICTIONARY_TITLE_PLACEHOLDERS
+
 internal fun dictionaryDisplayTitle(header: String, filename: String): String {
     val title = org.jsoup.Jsoup.parse(header).text().trim()
-    val normalized = title.lowercase(java.util.Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
-    val placeholder = normalized in setOf("title", "titlenohtmlcodeallowed", "untitled", "notitle")
-    return title.takeIf { it.isNotBlank() && !placeholder }
+    return title.takeIf { it.isNotBlank() && !isPlaceholderDictionaryTitle(title) }
         ?: filename.substringAfterLast('/').substringAfterLast('\\').substringBeforeLast('.').trim().ifBlank { "本地词典" }
+}
+
+/** 校验并规范化用户输入的自定义词典名：去标签、压缩空白、限长，拒绝空名与占位名。 */
+internal fun dictionaryCustomTitle(input: String): String {
+    val cleaned = org.jsoup.Jsoup.parse(input).text().trim().replace(Regex("\\s+"), " ")
+    require(cleaned.isNotEmpty()) { "请输入词典名称" }
+    require(cleaned.length <= DICTIONARY_TITLE_MAX_LENGTH) { "词典名称不能超过 $DICTIONARY_TITLE_MAX_LENGTH 个字" }
+    require(!isPlaceholderDictionaryTitle(cleaned)) { "请输入有效的词典名称" }
+    return cleaned
 }

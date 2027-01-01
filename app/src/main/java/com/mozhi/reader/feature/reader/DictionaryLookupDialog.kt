@@ -1,11 +1,12 @@
 package com.mozhi.reader.feature.reader
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -14,14 +15,34 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mozhi.reader.R
 import com.mozhi.reader.core.datastore.ReaderSettings
 import com.mozhi.reader.core.dictionary.*
+import com.mozhi.reader.ui.components.MoReadDropdownMenu
 import com.mozhi.reader.ui.components.NavigationSheet
 import com.mozhi.reader.ui.components.blockSheetDrag
+
+internal const val AI_DICTIONARY_SOURCE = "ai"
+
+/** 本地词典选择优先级：本次显式选择 → 默认词典（已收录）→ 首本已收录 → 默认词典 → 首本可用。 */
+internal fun resolveDictionarySelection(
+    explicit: String?, definitions: List<DictionaryDefinition>,
+    available: List<LocalDictionary>, defaultId: String?
+): String? {
+    if (explicit != null && available.any { it.id == explicit }) return explicit
+    val hits = definitions.mapTo(HashSet()) { it.dictionaryId }
+    val preferred = available.firstOrNull { it.id == defaultId }
+    if (preferred != null && preferred.id in hits) return preferred.id
+    available.firstOrNull { it.id in hits }?.let { return it.id }
+    if (preferred != null) return preferred.id
+    return available.firstOrNull()?.id
+}
 
 /** Selection lookup is available for every book, regardless of English reading-assistance settings. */
 @Composable
@@ -31,7 +52,8 @@ internal fun DictionaryLookupDialog(bookId: Long, initialHit: DictionaryLookupHi
     var manage by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(initialHit) { viewModel.lookup(initialHit) }
     DisposableEffect(Unit) { onDispose { viewModel.cancelLookup() } }
-    DictionaryLookupSheet(state, palette, settings.vocabulary, onLookup = viewModel::lookup,
+    DictionaryLookupSheet(state, palette, settings.vocabulary, defaultDictionaryId = settings.defaultDictionaryId,
+        onLookup = viewModel::lookup,
         onAi = viewModel::aiLookup, onSave = { id, ai -> viewModel.saveWord(bookId, id, ai) },
         onManage = { manage = true }, onDismiss = onDismiss) { entry, modifier ->
         DictionaryWebContent(entry, palette.isDark, viewModel.dictionaries,
@@ -47,15 +69,22 @@ internal fun DictionaryLookupDialog(bookId: Long, initialHit: DictionaryLookupHi
 internal fun DictionaryLookupSheet(state: EnglishLearningState, palette: ReaderPalette, vocabulary: List<VocabularyWord>,
     onLookup: (DictionaryLookupHit) -> Unit, onAi: () -> Unit, onSave: (String?, Boolean) -> Unit,
     onManage: () -> Unit, onDismiss: () -> Unit,
+    defaultDictionaryId: String? = null,
     entryContent: @Composable (DictionaryDefinition, Modifier) -> Unit) {
     val hit = state.hit
     var source by rememberSaveable(hit?.word) { mutableStateOf<String?>(null) }
+    var menuOpen by rememberSaveable(hit?.word) { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable(hit?.word) { mutableStateOf(hit?.word.orEmpty()) }
     val available = state.dictionaries.filter { it.enabled }
-    val selected = source?.takeIf { it == "ai" || available.any { dictionary -> dictionary.id == it } }
-        ?: state.definitions.firstOrNull()?.dictionaryId ?: available.firstOrNull()?.id
+    val explicit = source?.takeIf { it == AI_DICTIONARY_SOURCE || available.any { dictionary -> dictionary.id == it } }
+    val selected = explicit ?: if (state.autoAi && state.definitions.isEmpty()) AI_DICTIONARY_SOURCE
+        else resolveDictionarySelection(null, state.definitions, available, defaultDictionaryId)
     val entry = state.definitions.firstOrNull { it.dictionaryId == selected }
+    // 选择器始终显示切回本地词典时会看到的那一本（包括正在看 AI 词典时）。
+    val localSelected = resolveDictionarySelection(source.takeUnless { it == AI_DICTIONARY_SOURCE },
+        state.definitions, available, defaultDictionaryId)
+    val selectorTitle = available.firstOrNull { it.id == localSelected }?.title
     val states = rememberSaveableStateHolder()
     // A new query needs fresh anchors; switching dictionaries for the same query retains each anchor.
     key(hit?.word) {
@@ -73,15 +102,48 @@ internal fun DictionaryLookupSheet(state: EnglishLearningState, palette: ReaderP
                     OutlinedTextField(query, { query = it.take(80) }, label = { Text("字词或短语") }, singleLine = true, modifier = Modifier.weight(1f))
                     TextButton(onClick = { hit?.let { onLookup(it.copy(word = query)); editing = false } }, enabled = dictionaryQuery(query) != null) { Text("查询") }
                 }
-                val tabScroll = rememberScrollState()
-                Row(Modifier.fillMaxWidth().blockSheetDrag(tabScroll).horizontalScroll(tabScroll).padding(horizontal = 16.dp)
-                    .testTag("dictionary-sources"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    available.forEach { dictionary ->
-                        FilterChip(selected = selected == dictionary.id, onClick = { source = dictionary.id },
-                            label = { Text(dictionary.title, maxLines = 1) })
+                val hits = remember(state.definitions) { state.definitions.mapTo(HashSet()) { it.dictionaryId } }
+                val showMissing = !state.lookingUp && hit != null && dictionaryQuery(hit.word) != null
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("dictionary-sources"),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box {
+                        FilterChip(selected = selected != AI_DICTIONARY_SOURCE, enabled = available.isNotEmpty(),
+                            onClick = { menuOpen = true },
+                            label = { Text(selectorTitle ?: stringResource(R.string.dictionary_source_empty), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 200.dp)) },
+                            trailingIcon = { Icon(Icons.Filled.ArrowDropDown, contentDescription = stringResource(R.string.dictionary_source_choose)) },
+                            modifier = Modifier.testTag("dictionary-source-selector"))
+                        MoReadDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false },
+                            minWidth = 240.dp, maxWidth = 340.dp) {
+                            available.forEach { dictionary -> key(dictionary.id) {
+                                val isDefault = dictionary.id == defaultDictionaryId
+                                val missing = showMissing && dictionary.id !in hits
+                                val tags = listOfNotNull(
+                                    stringResource(R.string.dictionary_badge_default).takeIf { isDefault },
+                                    stringResource(R.string.dictionary_source_missing).takeIf { missing })
+                                DropdownMenuItem(
+                                    text = {
+                                        Column(Modifier.padding(vertical = 4.dp)) {
+                                            Text(dictionary.title, style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = if (localSelected == dictionary.id) FontWeight.SemiBold else FontWeight.Normal,
+                                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                            if (tags.isNotEmpty()) Text(tags.joinToString(" · "),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    },
+                                    trailingIcon = if (localSelected == dictionary.id) {
+                                        { Icon(Icons.Outlined.Check, contentDescription = stringResource(R.string.dictionary_source_current), modifier = Modifier.size(18.dp)) }
+                                    } else null,
+                                    onClick = { source = dictionary.id; menuOpen = false },
+                                    modifier = Modifier.testTag("dictionary-source-${dictionary.id}")
+                                )
+                            } }
+                        }
                     }
-                    FilterChip(selected = selected == "ai", onClick = {
-                        source = "ai"
+                    FilterChip(selected = selected == AI_DICTIONARY_SOURCE, onClick = {
+                        source = AI_DICTIONARY_SOURCE
+                        menuOpen = false
                         if (state.aiDefinition == null && !state.aiBusy) onAi()
                     }, label = { Text("AI 词典") })
                 }

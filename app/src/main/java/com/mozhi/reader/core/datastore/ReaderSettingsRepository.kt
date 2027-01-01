@@ -146,6 +146,7 @@ class ReaderSettingsRepository @Inject constructor(
             wordAnnotationMode = preferences[Keys.WordAnnotationMode]?.let { name ->
                 com.mozhi.reader.core.dictionary.WordAnnotationMode.entries.firstOrNull { it.name == name }
             } ?: com.mozhi.reader.core.dictionary.WordAnnotationMode.INLINE,
+            defaultDictionaryId = preferences[Keys.DefaultDictionaryId]?.takeIf(String::isNotBlank),
             vocabulary = runCatching { com.mozhi.reader.core.dictionary.VocabularyCodec.decode(preferences[Keys.Vocabulary]) }.getOrDefault(emptyList()),
             screenBrightness = preferences[Keys.ScreenBrightness] ?: FOLLOW_SYSTEM_BRIGHTNESS,
             backgroundImagePath = selectedBackground?.filePath ?: legacyBackgroundPath,
@@ -1006,6 +1007,12 @@ class ReaderSettingsRepository @Inject constructor(
     }
 
     suspend fun setWordAnnotationMode(mode: com.mozhi.reader.core.dictionary.WordAnnotationMode) { dataStore.edit { it[Keys.WordAnnotationMode] = mode.name } }
+
+    suspend fun setDefaultDictionary(id: String?) {
+        dataStore.edit { prefs ->
+            if (id.isNullOrBlank()) prefs.remove(Keys.DefaultDictionaryId) else prefs[Keys.DefaultDictionaryId] = id
+        }
+    }
     suspend fun saveVocabulary(word: com.mozhi.reader.core.dictionary.VocabularyWord, remove: Boolean = false) {
         dataStore.edit { prefs ->
             val words = com.mozhi.reader.core.dictionary.VocabularyCodec.decode(prefs[Keys.Vocabulary])
@@ -1519,6 +1526,7 @@ class ReaderSettingsRepository @Inject constructor(
         val LearningLanguages = androidx.datastore.preferences.core.stringSetPreferencesKey("reader_learning_languages")
         val TranslationTarget = stringPreferencesKey("reader_translation_target")
         val WordAnnotationMode = stringPreferencesKey("reader_word_annotation_mode")
+        val DefaultDictionaryId = stringPreferencesKey("reader_default_dictionary_id")
         val Vocabulary = stringPreferencesKey("reader_vocabulary")
         val ThemeMode = stringPreferencesKey("app_theme_mode")
         val AppFontId = stringPreferencesKey("app_font_id")

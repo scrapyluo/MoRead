@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -70,7 +70,8 @@ fun <T> MoReadChoiceDialog(
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = MoReadSpacing.s)
                 )
                 LazyColumn(Modifier.heightIn(max = 460.dp).padding(top = MoReadSpacing.s)) {
-                    items(choices, key = { it.label }) { choice ->
+                    // 按位置作 key：两本词典可能同名（不同版本），label 不唯一。
+                    itemsIndexed(choices, key = { index, _ -> index }) { _, choice ->
                         val active = choice.value == selected
                         Row(
                             modifier = Modifier

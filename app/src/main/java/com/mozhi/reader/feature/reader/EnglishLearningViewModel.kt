@@ -21,6 +21,8 @@ data class EnglishLearningState(
     val dictionaries: List<LocalDictionary> = emptyList(), val hit: DictionaryLookupHit? = null,
     val definitions: List<DictionaryDefinition> = emptyList(), val lookingUp: Boolean = false,
     val aiDefinition: String? = null, val aiBusy: Boolean = false, val importing: Boolean = false,
+    /** 本次查词所有已启用本地词典都未收录，已自动改用 AI 词典。 */
+    val autoAi: Boolean = false,
     val message: String? = null, val aiAnnotation: WordGloss? = null
 )
 
@@ -45,15 +47,18 @@ class EnglishLearningViewModel @Inject constructor(
         val query = dictionaryQuery(selection.word)
         if (query == null) {
             mutable.update { it.copy(hit = selection, definitions = emptyList(), aiDefinition = null, aiAnnotation = null,
-                lookingUp = false, aiBusy = false, message = "请选择 1–80 字的字词或短语") }; return
+                lookingUp = false, aiBusy = false, autoAi = false, message = "请选择 1–80 字的字词或短语") }; return
         }
         val hit = selection.copy(word = query)
-        mutable.update { it.copy(hit = hit, definitions = emptyList(), aiDefinition = null, aiAnnotation = null, lookingUp = true, aiBusy = false, message = null) }
+        mutable.update { it.copy(hit = hit, definitions = emptyList(), aiDefinition = null, aiAnnotation = null, lookingUp = true, aiBusy = false, autoAi = false, message = null) }
         lookupJob = viewModelScope.launch {
             try {
                 val list = dictionaries.list()
                 val definitions = dictionaries.lookup(hit.word)
-                mutable.update { if (token == generation) it.copy(dictionaries = list, definitions = definitions) else it }
+                // 有已启用词典但全部未收录时，自动改用 AI 词典；没有启用词典时保持导入提示，不自动消耗模型。
+                val autoAi = definitions.isEmpty() && list.any { it.enabled }
+                mutable.update { if (token == generation) it.copy(dictionaries = list, definitions = definitions, autoAi = autoAi) else it }
+                if (autoAi && token == generation) aiLookup()
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) { mutable.update { if (token == generation) it.copy(message = "查询失败：${error.message}") else it } }
             finally { mutable.update { if (token == generation) it.copy(lookingUp = false) else it } }
@@ -79,7 +84,7 @@ class EnglishLearningViewModel @Inject constructor(
             finally { mutable.update { if (token == generation) it.copy(aiBusy = false) else it } }
         }
     }
-    fun cancelLookup() { ++generation; lookupJob?.cancel(); aiJob?.cancel(); mutable.update { it.copy(lookingUp = false, aiBusy = false) } }
+    fun cancelLookup() { ++generation; lookupJob?.cancel(); aiJob?.cancel(); mutable.update { it.copy(lookingUp = false, aiBusy = false, autoAi = false) } }
     fun setEnabled(enabled: Boolean) = action { settings.setEnglishLearning(enabled) }
     fun setBionic(enabled: Boolean) = action { settings.setEnglishBionic(enabled) }
     fun setAnnotationMode(mode: WordAnnotationMode) = action { settings.setWordAnnotationMode(mode) }
@@ -133,8 +138,15 @@ class EnglishLearningViewModel @Inject constructor(
         val list = dictionaries.list()
         mutable.update { it.copy(dictionaries = list) }
     }
+    fun setDefaultDictionary(id: String?) = action { settings.setDefaultDictionary(id) }
+    fun renameDictionary(id: String, title: String) = action {
+        val renamed = dictionaries.rename(id, title)
+        val list = dictionaries.list()
+        mutable.update { it.copy(dictionaries = list, message = context.getString(R.string.dictionary_renamed, renamed.title)) }
+    }
     fun deleteDictionary(id: String) = action {
         dictionaries.delete(id)
+        if (settings.settings.first().defaultDictionaryId == id) settings.setDefaultDictionary(null)
         val list = dictionaries.list()
         mutable.update { it.copy(dictionaries = list, definitions = it.definitions.filterNot { entry -> entry.dictionaryId == id }) }
     }

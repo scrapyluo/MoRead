@@ -68,7 +68,8 @@ class DictionaryLookupVisualTest {
         compose.onNodeWithTag("dictionary-lookup").assertIsDisplayed()
         compose.onNodeWithText("英语学习").assertDoesNotExist()
         compose.runOnIdle { assertRenderedDocument("旧的") }
-        compose.onNodeWithText("汉语", substring = false).performClick()
+        compose.onNodeWithTag("dictionary-source-selector").assertTextContains("古汉语").performClick()
+        compose.onNodeWithTag("dictionary-source-b").performClick()
         compose.runOnIdle { assertRenderedDocument("缘故") }
         compose.onNodeWithText("加入生词本").performClick()
         assertEquals("b", saved)
@@ -111,7 +112,8 @@ class DictionaryLookupVisualTest {
         compose.runOnIdle { live.value = live.value.copy(lookingUp = true) }
         assertEquals(anchor, scroll(), 1f)
         compose.runOnIdle { live.value = live.value.copy(lookingUp = false) }
-        compose.onNodeWithText("古汉语").performClick()
+        compose.onNodeWithTag("dictionary-source-selector").performClick()
+        compose.onNodeWithTag("dictionary-source-a").performClick()
         compose.onNodeWithText("AI 词典").performClick()
         assertEquals(anchor, scroll(), 1f)
         val after = compose.onNodeWithTag("navigation-viewport").fetchSemanticsNode().boundsInRoot
@@ -216,6 +218,77 @@ class DictionaryLookupVisualTest {
         compose.onNodeWithText("语境义", substring = false).assertIsDisplayed()
         compose.onNodeWithText("温习学过的知识。", substring = true).assertIsDisplayed()
         compose.onNodeWithText("例句", substring = false).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun defaultDictionaryIsShownFirstAndLongTitlesAppearInTheDropdown() {
+        val longTitle = "Collins COBUILD Advanced Learner's Dictionary | 8th Edition"
+        val dictionaries = listOf(LocalDictionary("a", longTitle, 0), LocalDictionary("b", "牛津高阶英汉双解词典", 0))
+        val state = initial.copy(dictionaries = dictionaries, definitions = listOf(
+            DictionaryDefinition("a", longTitle, "<h2>故</h2><p>旧的。</p>"),
+            DictionaryDefinition("b", "牛津高阶英汉双解词典", "<b>故</b><p>缘故。</p>")))
+        compose.setContent {
+            MoReadTheme {
+                DictionaryLookupSheet(state, companionChatPalette(), emptyList(), {}, {}, { _, _ -> }, {}, {},
+                    defaultDictionaryId = "b") { entry, modifier ->
+                    val view = LocalView.current
+                    SideEffect { root = view.rootView }
+                    DictionaryWebContent(entry, false, LocalDictionaryRepository(RuntimeEnvironment.getApplication()), {}, modifier)
+                }
+            }
+        }
+        compose.runOnIdle { assertRenderedDocument("缘故") }
+        compose.onNodeWithTag("dictionary-source-selector").assertTextContains("牛津高阶英汉双解词典").performClick()
+        compose.onNodeWithTag("dictionary-source-a").assertIsDisplayed().assertTextContains(longTitle)
+        compose.onNodeWithTag("dictionary-source-b").assertTextContains("默认", substring = true)
+        capture("dictionary-selection-popup.png")
+        compose.onNodeWithTag("dictionary-source-a").performClick()
+        compose.runOnIdle { assertRenderedDocument("旧的") }
+        compose.onNodeWithTag("dictionary-source-selector").assertTextContains(longTitle)
+    }
+
+    @Test fun missingDefaultFallsBackToADictionaryWithTheWordAndMarksTheDefaultMissing() {
+        val state = initial.copy(dictionaries = listOf(LocalDictionary("a", "古汉语", 0), LocalDictionary("b", "汉语", 0)),
+            definitions = listOf(DictionaryDefinition("b", "汉语", "<b>故</b><p>缘故。</p>")))
+        compose.setContent {
+            MoReadTheme {
+                DictionaryLookupSheet(state, companionChatPalette(), emptyList(), {}, {}, { _, _ -> }, {}, {},
+                    defaultDictionaryId = "a") { entry, modifier ->
+                    val view = LocalView.current
+                    SideEffect { root = view.rootView }
+                    DictionaryWebContent(entry, false, LocalDictionaryRepository(RuntimeEnvironment.getApplication()), {}, modifier)
+                }
+            }
+        }
+        // 默认词典「古汉语」未收录，自动显示收录了该词的「汉语」，选择器显示实际显示的词典名。
+        compose.onNodeWithTag("dictionary-source-selector").assertTextContains("汉语").performClick()
+        compose.onNodeWithTag("dictionary-source-a").assertTextContains("默认", substring = true).assertTextContains("未收录", substring = true)
+        compose.onNodeWithTag("dictionary-source-b").performClick()
+        compose.runOnIdle { assertRenderedDocument("缘故") }
+        compose.onNodeWithTag("dictionary-source-selector").performClick()
+        compose.onNodeWithTag("dictionary-source-a").performClick()
+        compose.onNodeWithText("这本词典未收录「故」", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun allDictionariesMissingAutomaticallyShowsTheAiDictionaryWhileTheAiChipStaysIndependent() {
+        val state = initial.copy(dictionaries = listOf(LocalDictionary("a", "古汉语", 0), LocalDictionary("b", "汉语", 0)),
+            definitions = emptyList(), autoAi = true, aiDefinition = "## 故\n\n1. 缘故；原因。")
+        compose.setContent {
+            MoReadTheme {
+                DictionaryLookupSheet(state, companionChatPalette(), emptyList(), {}, {}, { _, _ -> }, {}, {},
+                    defaultDictionaryId = "a") { _, modifier ->
+                    val view = LocalView.current
+                    SideEffect { root = view.rootView }
+                }
+            }
+        }
+        compose.onNodeWithTag("dictionary-ai-content").assertIsDisplayed()
+        compose.onNodeWithText("缘故；原因。", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("AI 词典").assertIsDisplayed()
+        // 自动切到 AI 后仍可手动切回本地词典，看到未收录提示。
+        compose.onNodeWithTag("dictionary-source-selector").performClick()
+        compose.onNodeWithTag("dictionary-source-a").assertTextContains("默认", substring = true).assertTextContains("未收录", substring = true)
+        compose.onNodeWithTag("dictionary-source-b").performClick()
+        compose.onNodeWithText("这本词典未收录「故」", substring = true).assertIsDisplayed()
     }
 
     private fun scroll() = compose.onNodeWithTag("dictionary-ai-content").fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()

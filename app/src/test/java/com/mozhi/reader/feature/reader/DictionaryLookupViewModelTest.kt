@@ -85,6 +85,97 @@ class DictionaryLookupViewModelTest {
         } finally { store.clear(); Dispatchers.resetMain() }
     }
 
+    @Test fun allEnabledDictionariesMissingAutomaticallyQueriesAi() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            val repository = mockk<LocalDictionaryRepository>()
+            val settings = mockk<ReaderSettingsRepository>()
+            val clients = mockk<AiClientFactory>()
+            val client = mockk<ChatApiClient>()
+            every { settings.settings } returns MutableStateFlow(ReaderSettings())
+            coEvery { repository.list() } returns listOf(LocalDictionary("one", "词典一", 0))
+            coEvery { repository.lookup("serendipity") } returns emptyList()
+            coEvery { clients.forRole(ModelRole.CHEAP) } returns ResolvedChatClient(client, ChatOptions(), mockk(), "dictionary-cheap")
+            val definition = "## serendipity\n\n1. 意外发现珍奇事物的本领。"
+            coEvery { client.chat(any(), any()) } returns buildJsonObject {
+                put("gloss", "意外发现"); put("phonetic", "/ˌserənˈdɪpəti/"); put("definition", definition)
+            }.toString()
+            val model = EnglishLearningViewModel(repository, settings, clients, mockk(relaxed = true))
+            store.put("dictionary", model)
+            model.lookup(DictionaryLookupHit("serendipity", "A moment of serendipity.", 2, 10))
+            runCurrent()
+            runCurrent()
+            assertTrue(model.state.value.autoAi)
+            assertFalse(model.state.value.lookingUp)
+            assertFalse(model.state.value.aiBusy)
+            assertEquals(definition, model.state.value.aiDefinition)
+            assertNull(model.state.value.message)
+            coVerify(exactly = 1) { clients.forRole(ModelRole.CHEAP) }
+            coVerify { client.chat(match { messages -> messages.last().content.contains("A moment of serendipity.") }, any()) }
+        } finally { store.clear(); Dispatchers.resetMain() }
+    }
+
+    @Test fun localHitOrNoEnabledDictionariesDoesNotAutomaticallyQueryAi() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            val repository = mockk<LocalDictionaryRepository>()
+            val settings = mockk<ReaderSettingsRepository>()
+            val clients = mockk<AiClientFactory>()
+            every { settings.settings } returns MutableStateFlow(ReaderSettings())
+            coEvery { repository.list() } returns listOf(LocalDictionary("one", "词典一", 0))
+            coEvery { repository.lookup("book") } returns listOf(DictionaryDefinition("one", "词典一", "<p>书本</p>"))
+            val model = EnglishLearningViewModel(repository, settings, clients, mockk(relaxed = true))
+            store.put("dictionary", model)
+            model.lookup(DictionaryLookupHit("book", "a book", 0, 0))
+            runCurrent()
+            assertFalse(model.state.value.autoAi)
+            assertNull(model.state.value.aiDefinition)
+            coVerify(exactly = 0) { clients.forRole(any()) }
+
+            coEvery { repository.list() } returns listOf(LocalDictionary("one", "词典一", 0, enabled = false))
+            coEvery { repository.lookup("missing") } returns emptyList()
+            model.lookup(DictionaryLookupHit("missing", "missing word", 0, 0))
+            runCurrent()
+            assertFalse(model.state.value.autoAi)
+            assertFalse(model.state.value.aiBusy)
+            assertNull(model.state.value.aiDefinition)
+            coVerify(exactly = 0) { clients.forRole(any()) }
+        } finally { store.clear(); Dispatchers.resetMain() }
+    }
+
+    @Test fun deletingTheDefaultDictionaryClearsThePreferenceAndRenamingRefreshesTheList() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            val repository = mockk<LocalDictionaryRepository>()
+            val settings = mockk<ReaderSettingsRepository>()
+            every { settings.settings } returns MutableStateFlow(ReaderSettings(defaultDictionaryId = "one"))
+            coEvery { settings.setDefaultDictionary(any()) } just Runs
+            coEvery { repository.delete("one") } just Runs
+            coEvery { repository.rename("two", "柯林斯高阶") } returns LocalDictionary("two", "柯林斯高阶", 0)
+            coEvery { repository.list() } returnsMany listOf(
+                listOf(LocalDictionary("one", "词典一", 0), LocalDictionary("two", "词典二", 0)),
+                listOf(LocalDictionary("two", "词典二", 0)),
+                listOf(LocalDictionary("two", "柯林斯高阶", 0)))
+            val context = mockk<android.content.Context>()
+            every { context.getString(com.mozhi.reader.R.string.dictionary_renamed, "柯林斯高阶") } returns "已重命名为「柯林斯高阶」"
+            val model = EnglishLearningViewModel(repository, settings, mockk(), context)
+            store.put("dictionary", model)
+            runCurrent()
+            model.deleteDictionary("one")
+            runCurrent()
+            coVerify { settings.setDefaultDictionary(null) }
+            assertEquals(listOf("two"), model.state.value.dictionaries.map { it.id })
+
+            model.renameDictionary("two", "柯林斯高阶")
+            runCurrent()
+            assertEquals("柯林斯高阶", model.state.value.dictionaries.single().title)
+            assertEquals("已重命名为「柯林斯高阶」", model.state.value.message)
+        } finally { store.clear(); Dispatchers.resetMain() }
+    }
+
     @Test fun chineseSelectionWorksWithoutEnglishModeAndSavesTheChosenDictionaryDefinition() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()

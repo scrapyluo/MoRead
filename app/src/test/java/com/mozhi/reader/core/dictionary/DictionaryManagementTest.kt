@@ -90,6 +90,22 @@ class DictionaryManagementTest {
         assertEquals("正常词典", dictionaryDisplayTitle("<b>正常词典</b>", "file.mdx"))
     }
 
+    @Test fun renamingPersistsCustomTitleAndRejectsBlankPlaceholderOrOverlongNames() = runTest {
+        val repo = LocalDictionaryRepository(app)
+        val imported = repo.importMdxResult(Uri.fromFile(fixture("sample-v2.mdx")))
+        val renamed = repo.rename(imported.dictionary.id, "  柯林斯高阶\n词典  ")
+        assertEquals("柯林斯高阶 词典", renamed.title)
+        assertEquals("柯林斯高阶 词典", repo.list().single().title)
+        assertEquals("柯林斯高阶 词典", LocalDictionaryRepository(app).list().single().title)
+        for (bad in listOf("   ", "Title (No HTML code allowed)", "长".repeat(DICTIONARY_TITLE_MAX_LENGTH + 1))) {
+            val error = runCatching { repo.rename(imported.dictionary.id, bad) }.exceptionOrNull()
+            assertTrue("应拒绝名称：$bad", error is IllegalArgumentException)
+        }
+        assertEquals("柯林斯高阶 词典", repo.list().single().title)
+        val missing = runCatching { repo.rename("00000000-0000-0000-0000-000000000000", "名称") }.exceptionOrNull()
+        assertTrue(missing is IllegalArgumentException)
+    }
+
     private fun replaceTitle(file: File, title: String) {
         val bytes = file.readBytes()
         val oldLength = ByteBuffer.wrap(bytes).int
