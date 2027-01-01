@@ -796,6 +796,13 @@ object DatabaseMigrations {
         }
     }
 
+    /** 消息挂接无独立消息的规划轮 roundId（如 no_tools_needed 终止轮）的用量。 */
+    val Migration36To37 = object : Migration(36, 37) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `messages` ADD COLUMN `relatedRoundIdsJson` TEXT DEFAULT NULL")
+        }
+    }
+
     /** 模型用量账本（仅元数据）与模型价格列。 */
     val Migration35To36 = object : Migration(35, 36) {
         override fun migrate(db: SupportSQLiteDatabase) {

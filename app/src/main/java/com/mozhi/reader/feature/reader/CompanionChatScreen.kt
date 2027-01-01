@@ -402,6 +402,9 @@ fun CompanionChatPane(
                                 )
                                 is ChatEntry.Process -> {
                                     val roundRecords = state.usageByRound[entry.id].orEmpty()
+                                    val processMessage = state.messages.firstOrNull {
+                                        it.role == "assistant" && it.clientRoundId == entry.id
+                                    }
                                     CompanionProcessCard(
                                         steps = entry.steps,
                                         reasoning = entry.reasoning,
@@ -414,7 +417,14 @@ fun CompanionChatPane(
                                         },
                                         nestedUsage = roundRecords.filter {
                                             it.kind != com.mozhi.reader.core.usage.ModelUsageKind.CHAT
-                                        }
+                                        },
+                                        relatedUsage = processMessage
+                                            ?.let {
+                                                com.mozhi.reader.feature.settings.usageGroupsForMessage(
+                                                    it, state.usageByRound
+                                                )
+                                            }
+                                            .orEmpty()
                                     )
                                 }
                                 is ChatEntry.Bubble -> CompanionChatBubble(
@@ -460,6 +470,13 @@ fun CompanionChatPane(
                                     usage = entry.message?.clientRoundId
                                         ?.let { state.usageByRound[it] }
                                         ?.filter { it.kind == com.mozhi.reader.core.usage.ModelUsageKind.CHAT }
+                                        .orEmpty(),
+                                    relatedUsage = entry.message
+                                        ?.let {
+                                            com.mozhi.reader.feature.settings.usageGroupsForMessage(
+                                                it, state.usageByRound
+                                            )
+                                        }
                                         .orEmpty()
                                 )
                                 is ChatEntry.Chart -> CompanionChartCard(entry.spec, palette)

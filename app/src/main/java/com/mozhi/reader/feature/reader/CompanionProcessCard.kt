@@ -107,7 +107,8 @@ internal fun CompanionProcessCard(
     stateKey: String = "process",
     onUserToggle: () -> Unit = {},
     usage: List<com.mozhi.reader.core.usage.ModelUsageRecord> = emptyList(),
-    nestedUsage: List<com.mozhi.reader.core.usage.ModelUsageRecord> = emptyList()
+    nestedUsage: List<com.mozhi.reader.core.usage.ModelUsageRecord> = emptyList(),
+    relatedUsage: List<List<com.mozhi.reader.core.usage.ModelUsageRecord>> = emptyList()
 ) {
     val display = LocalCompanionProcessDisplay.current
     val shownReasoning = reasoning?.takeIf { display.showReasoning && it.isNotBlank() }
@@ -193,11 +194,12 @@ internal fun CompanionProcessCard(
                         .rotate(chevronRotation)
                 )
             }
-            if (usage.isNotEmpty() || nestedUsage.isNotEmpty()) {
+            if (usage.isNotEmpty() || nestedUsage.isNotEmpty() || relatedUsage.isNotEmpty()) {
                 UsageLine(
                     records = usage,
                     context = com.mozhi.reader.core.datastore.UsageDisplayContext.TOOL_CALL,
                     nested = nestedUsage,
+                    related = relatedUsage,
                     modifier = Modifier
                         .padding(start = 11.dp, end = 11.dp, bottom = 7.dp)
                 )

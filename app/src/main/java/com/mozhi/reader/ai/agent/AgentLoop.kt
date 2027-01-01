@@ -21,6 +21,7 @@ import com.mozhi.reader.core.database.entity.MessageEntity
 import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.library.AttachmentStore
 import com.mozhi.reader.core.library.MessageAttachment
+import com.mozhi.reader.core.usage.RelatedRoundIds
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -357,6 +358,9 @@ class AgentLoop @Inject constructor(
         val roundLimit = maxRounds.coerceIn(1, MAX_ROUNDS)
         var cumulativeTokens = 0L
         val failedCalls = ConcurrentHashMap.newKeySet<String>()
+        // 本回合最近一条成功落库的 assistant 消息，以及还没有归属消息的规划轮 roundId。
+        var lastAssistant: MessageEntity? = null
+        val pendingRelatedRoundIds = mutableListOf<String>()
         // 工具阶段至少要给主模型留一轮作答；没有 planner 时整段逻辑与原有单模型循环一致。
         var planning = plannerStreamer != null && roundLimit > 1
         repeat(roundLimit) { round ->
@@ -421,10 +425,27 @@ class AgentLoop @Inject constructor(
                         toolCalls = realCalls,
                         reasoning = "",
                         clientRoundId = roundId,
-                        usage = usage
-                    )?.let { message -> emit(AgentEvent.RoundCommitted(message)) }
+                        usage = usage,
+                        relatedRoundIds = pendingRelatedRoundIds.toList()
+                    )?.let { message ->
+                        pendingRelatedRoundIds.clear()
+                        lastAssistant = message
+                        emit(AgentEvent.RoundCommitted(message))
+                    }
                     history.add(ChatMessage(ChatRole.ASSISTANT, "", toolCalls = realCalls))
                     executeAndRecordTools(conversationId, realCalls, byName, failedCalls, history, trace)
+                } else {
+                    // 终止工具、纯文字或空回复都不会落库消息；但这一轮确实产生了用量记录，
+                    // 把 roundId 挂到本回合已有消息上（通常是刚结束的工具轮过程卡），
+                    // 首轮即结束时暂存，等主模型的下一条落库消息带上。
+                    val previous = lastAssistant
+                    if (previous != null) {
+                        val updatedJson = RelatedRoundIds.append(previous.relatedRoundIdsJson, roundId)
+                        chatDao.updateRelatedRoundIds(previous.id, updatedJson)
+                        lastAssistant = previous.copy(relatedRoundIdsJson = updatedJson)
+                    } else {
+                        pendingRelatedRoundIds += roundId
+                    }
                 }
                 // 终止工具、纯文字或空回复都结束工具阶段；文字丢弃，交给主模型作答。
                 if (realCalls.isEmpty() || realCalls.size != requested.size) planning = false
@@ -441,8 +462,11 @@ class AgentLoop @Inject constructor(
                         toolCalls = emptyList(),
                         reasoning = reasoning.toString(),
                         clientRoundId = roundId,
-                        usage = usage
+                        usage = usage,
+                        relatedRoundIds = pendingRelatedRoundIds.toList()
                     )?.let { message ->
+                        pendingRelatedRoundIds.clear()
+                        lastAssistant = message
                         emit(AgentEvent.RoundCommitted(message))
                     }
                 }
@@ -466,8 +490,13 @@ class AgentLoop @Inject constructor(
                     toolCalls = emptyList(),
                     reasoning = reasoning.toString(),
                     clientRoundId = roundId,
-                    usage = usage
-                )?.let { message -> emit(AgentEvent.RoundCommitted(message)) }
+                    usage = usage,
+                    relatedRoundIds = pendingRelatedRoundIds.toList()
+                )?.let { message ->
+                    pendingRelatedRoundIds.clear()
+                    lastAssistant = message
+                    emit(AgentEvent.RoundCommitted(message))
+                }
                 return@flow
             }
 
@@ -478,9 +507,12 @@ class AgentLoop @Inject constructor(
                 toolCalls = requested,
                 reasoning = reasoning.toString(),
                 clientRoundId = roundId,
-                usage = usage
+                usage = usage,
+                relatedRoundIds = pendingRelatedRoundIds.toList()
             )
             if (committedMessage != null) {
+                pendingRelatedRoundIds.clear()
+                lastAssistant = committedMessage
                 emit(AgentEvent.RoundCommitted(committedMessage))
             }
             history.add(ChatMessage(ChatRole.ASSISTANT, text.toString(), toolCalls = requested))
@@ -683,7 +715,8 @@ class AgentLoop @Inject constructor(
         toolCalls: List<ToolCall>,
         reasoning: String = "",
         clientRoundId: String,
-        usage: ChatUsageAccumulator? = null
+        usage: ChatUsageAccumulator? = null,
+        relatedRoundIds: List<String> = emptyList()
     ): MessageEntity? {
         if (content.isBlank() && toolCalls.isEmpty()) return null
         val now = System.currentTimeMillis()
@@ -700,7 +733,8 @@ class AgentLoop @Inject constructor(
             tokenUsage = usage?.totalTokens,
             inputTokens = usage?.inputTokens,
             outputTokens = usage?.outputTokens,
-            generationTimeMs = usage?.elapsedMillis()
+            generationTimeMs = usage?.elapsedMillis(),
+            relatedRoundIdsJson = RelatedRoundIds.encode(relatedRoundIds)
         )
         val messageId = chatDao.insertMessage(message)
         chatDao.touchConversation(conversationId, now)

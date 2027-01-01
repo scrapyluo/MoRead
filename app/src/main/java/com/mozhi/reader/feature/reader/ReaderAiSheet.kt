@@ -137,6 +137,9 @@ fun ReaderAiSheet(
                                 ?.let { state.usageByRound[it] }
                                 ?.filter { it.kind == com.mozhi.reader.core.usage.ModelUsageKind.CHAT }
                                 .orEmpty(),
+                            relatedUsage = com.mozhi.reader.feature.settings.usageGroupsForMessage(
+                                item.message, state.usageByRound
+                            ),
                             usageContext = when (request.action) {
                                 SelectionAiAction.TRANSLATE -> com.mozhi.reader.core.datastore.UsageDisplayContext.TRANSLATE
                                 SelectionAiAction.ASK -> com.mozhi.reader.core.datastore.UsageDisplayContext.ASK
@@ -243,6 +246,7 @@ private fun AssistantBubble(
     streaming: Boolean,
     onCopy: (() -> Unit)?,
     usage: List<com.mozhi.reader.core.usage.ModelUsageRecord> = emptyList(),
+    relatedUsage: List<List<com.mozhi.reader.core.usage.ModelUsageRecord>> = emptyList(),
     usageContext: com.mozhi.reader.core.datastore.UsageDisplayContext =
         com.mozhi.reader.core.datastore.UsageDisplayContext.TRANSLATE
 ) {
@@ -269,10 +273,11 @@ private fun AssistantBubble(
                 modifier = Modifier.padding(top = 4.dp)
             )
         }
-        if (!streaming && usage.isNotEmpty()) {
+        if (!streaming && (usage.isNotEmpty() || relatedUsage.isNotEmpty())) {
             UsageLine(
                 records = usage,
                 context = usageContext,
+                related = relatedUsage,
                 modifier = Modifier.padding(top = 4.dp)
             )
         }

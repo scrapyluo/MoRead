@@ -312,7 +312,9 @@ internal fun CompanionChatBubble(
     /** 书库伴读用自己的引用格式与来源解析；书内伴读留空。 */
     libraryFootnotes: (@Composable (List<Footnote>) -> List<FootnoteDisplay>)? = null,
     /** 该轮回答的用量记录（按 roundId 关联）；空则不显示用量行。 */
-    usage: List<com.mozhi.reader.core.usage.ModelUsageRecord> = emptyList()
+    usage: List<com.mozhi.reader.core.usage.ModelUsageRecord> = emptyList(),
+    /** 挂在同一条消息上的额外轮次（如无消息的 no_tools_needed 规划轮）。 */
+    relatedUsage: List<List<com.mozhi.reader.core.usage.ModelUsageRecord>> = emptyList()
 ) {
     val fromUser = entry.fromUser
     val message = entry.message
@@ -346,10 +348,13 @@ internal fun CompanionChatBubble(
                 onDelete = onDelete
             )
         }
-        if (!fromUser && message != null && entry.isLastMessagePart && usage.isNotEmpty()) {
+        if (!fromUser && message != null && entry.isLastMessagePart &&
+            (usage.isNotEmpty() || relatedUsage.isNotEmpty())
+        ) {
             UsageLine(
                 records = usage,
                 context = com.mozhi.reader.core.datastore.UsageDisplayContext.ANSWER,
+                related = relatedUsage,
                 modifier = Modifier.padding(top = 4.dp, start = 4.dp, end = 4.dp)
             )
         }

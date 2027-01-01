@@ -408,7 +408,12 @@ data class MessageEntity(
      * 用户消息发送时附带给模型的界面状态摘要（不显示）。重建历史与重生成时原样复用，
      * 模型因此知道用户在上一条回复的界面里改了什么。
      */
-    val uiContextJson: String? = null
+    val uiContextJson: String? = null,
+    /**
+     * 挂在这条消息上的额外模型轮次（JSON 字符串数组）。例如两段式规划器以 no_tools_needed
+     * 结束、没有独立消息的规划轮：其用量记录按该 roundId 归到本回合的工具轮/回答消息上。
+     */
+    val relatedRoundIdsJson: String? = null
 )
 
 /** RikkaHub-style assignment: a role points at one concrete model, not a whole provider. */

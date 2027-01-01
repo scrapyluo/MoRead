@@ -5,9 +5,11 @@ import androidx.compose.ui.res.stringResource
 import com.mozhi.reader.R
 import com.mozhi.reader.ai.provider.ModelPriceLookup
 import com.mozhi.reader.ai.provider.formatCostAmount
+import com.mozhi.reader.core.database.entity.MessageEntity
 import com.mozhi.reader.core.diag.trace.TracePurpose
 import com.mozhi.reader.core.usage.ModelUsageKind
 import com.mozhi.reader.core.usage.ModelUsageRecord
+import com.mozhi.reader.core.usage.RelatedRoundIds
 import java.util.Locale
 
 /** 日志页与用量展示行共用的格式化工具（文案走字符串资源）。 */
@@ -129,3 +131,15 @@ internal fun usageCostTextFor(record: ModelUsageRecord, estimatedCost: Double?, 
         stringResource(R.string.usage_label_price_missing)
     }
 }
+
+/** Extra model rounds attached to [message] (e.g. a planner round that only called no_tools_needed). */
+internal fun usageGroupsForMessage(
+    message: MessageEntity,
+    usageByRound: Map<String, List<ModelUsageRecord>>
+): List<List<ModelUsageRecord>> =
+    RelatedRoundIds.decode(message.relatedRoundIdsJson)
+        .mapNotNull { roundId ->
+            usageByRound[roundId]
+                ?.filter { it.kind == ModelUsageKind.CHAT }
+                ?.takeIf { it.isNotEmpty() }
+        }

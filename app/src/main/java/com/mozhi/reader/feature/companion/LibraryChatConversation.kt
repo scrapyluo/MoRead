@@ -83,6 +83,13 @@ internal fun LibraryChatConversation(
                                     usage = entry.message?.clientRoundId
                                         ?.let { messages.usageByRound[it] }
                                         ?.filter { it.kind == com.mozhi.reader.core.usage.ModelUsageKind.CHAT }
+                                        .orEmpty(),
+                                    relatedUsage = entry.message
+                                        ?.let {
+                                            com.mozhi.reader.feature.settings.usageGroupsForMessage(
+                                                it, messages.usageByRound
+                                            )
+                                        }
                                         .orEmpty()
                                 )
                             }

@@ -101,6 +101,6 @@ abstract class MoReadDatabase : RoomDatabase() {
     abstract fun modelUsageDao(): com.mozhi.reader.core.usage.ModelUsageDao
 
     companion object {
-        const val VERSION = 36
+        const val VERSION = 37
     }
 }

@@ -17,6 +17,7 @@ import com.mozhi.reader.core.database.entity.AiProviderType
 import com.mozhi.reader.core.database.entity.ConversationEntity
 import com.mozhi.reader.core.database.entity.MessageEntity
 import com.mozhi.reader.core.database.entity.ModelRole
+import com.mozhi.reader.core.usage.RelatedRoundIds
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.flow.collect
@@ -33,6 +34,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -116,6 +118,10 @@ class AgentLoopTest {
             editedAt: Long
         ) = Unit
         override suspend fun updateUiState(messageId: Long, stateJson: String?) = Unit
+        override suspend fun updateRelatedRoundIds(messageId: Long, roundIdsJson: String?) {
+            val index = messages.indexOfFirst { it.id == messageId }
+            if (index >= 0) messages[index] = messages[index].copy(relatedRoundIdsJson = roundIdsJson)
+        }
         override suspend fun deleteMessage(messageId: Long) = Unit
         override suspend fun deleteMessagesAfter(conversationId: Long, messageId: Long) = Unit
         override suspend fun deleteMessageRange(
@@ -426,6 +432,37 @@ class AgentLoopTest {
         assertTrue(dao.messages.none { it.toolCallsJson?.contains("no_tools_needed") == true })
         assertTrue(dao.messages.none { it.content.contains("planner draft") || it.content.contains("无需工具") })
         assertEquals("主回答", dao.messages.last().content)
+        // 没有落库消息的 no_tools_needed 规划轮（第 2 轮）挂到本回合已落库的工具轮消息上。
+        val roundIds = events.filterIsInstance<AgentEvent.RoundStarted>().map { it.roundId }
+        assertEquals(3, roundIds.size)
+        val toolMessage = dao.messages.first { it.role == "assistant" && it.toolCallsJson != null }
+        assertEquals(listOf(roundIds[1]), RelatedRoundIds.decode(toolMessage.relatedRoundIdsJson))
+        assertNull(dao.messages.last().relatedRoundIdsJson)
+    }
+
+    @Test
+    fun `planner no_tools_needed on the first round attaches usage to the answer message`() = runTest {
+        val dao = FakeChatDao(seed(ChatRole.SYSTEM to "main-system", ChatRole.USER to "你好"))
+        val main = AgentLoop.Streamer { _, _ -> flowOf(ChatDelta.Text("主回答")) }
+        val planner = AgentLoop.Streamer { _, _ ->
+            flowOf(ChatDelta.ToolCalls(listOf(ToolCall("s1", "no_tools_needed", "{}"))))
+        }
+        val events = loop(dao).runWithStreamers(
+            conversationId = 1,
+            tools = listOf(EchoTool("x")),
+            systemPrompt = "main-system",
+            toolSystemPrompt = "planner-system",
+            maxRounds = 4,
+            mainStreamer = main,
+            plannerStreamer = planner
+        ).toList()
+
+        val roundIds = events.filterIsInstance<AgentEvent.RoundStarted>().map { it.roundId }
+        assertEquals(2, roundIds.size)
+        val answer = dao.messages.last()
+        assertEquals("主回答", answer.content)
+        assertEquals(listOf(roundIds[0]), RelatedRoundIds.decode(answer.relatedRoundIdsJson))
+        assertTrue(dao.messages.none { it.toolCallsJson?.contains("no_tools_needed") == true })
     }
 
     @Test

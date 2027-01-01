@@ -133,6 +133,10 @@ interface ChatDao {
     @Query("UPDATE messages SET uiStateJson = :stateJson WHERE id = :messageId AND role = 'assistant'")
     suspend fun updateUiState(messageId: Long, stateJson: String?)
 
+    /** 挂在这条消息上的额外模型轮次（无独立消息的规划轮）；只改这一列，不算编辑。 */
+    @Query("UPDATE messages SET relatedRoundIdsJson = :roundIdsJson WHERE id = :messageId AND role = 'assistant'")
+    suspend fun updateRelatedRoundIds(messageId: Long, roundIdsJson: String?)
+
     @Query("UPDATE messages SET clientRoundId = :roundId WHERE id = :messageId AND role = 'user'")
     suspend fun updateUserRoundId(messageId: Long, roundId: String)
 

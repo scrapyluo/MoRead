@@ -1315,6 +1315,25 @@ class MigrationTest {
         }
     }
 
+    @Test fun migrate36To37AddsNullableRelatedRoundIdsToMessages() {
+        helper.createDatabase(DB_NAME, 36).use { db ->
+            db.execSQL("INSERT INTO conversations (id, bookId, title, type, createdAt) VALUES (1, 1, '旧对话', 'COMPANION', 1)")
+            db.execSQL("INSERT INTO messages (id, conversationId, role, content, createdAt) VALUES (1, 1, 'assistant', '旧回复', 1001)")
+        }
+        helper.runMigrationsAndValidate(DB_NAME, 37, true, DatabaseMigrations.Migration36To37).use { db ->
+            db.query("SELECT content, relatedRoundIdsJson FROM messages WHERE id = 1").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("旧回复", cursor.getString(0))
+                assertTrue(cursor.isNull(1))
+            }
+            db.execSQL("UPDATE messages SET relatedRoundIdsJson = '[\"round-1\"]' WHERE id = 1")
+            db.query("SELECT relatedRoundIdsJson FROM messages WHERE id = 1").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("[\"round-1\"]", cursor.getString(0))
+            }
+        }
+    }
+
     private companion object {
         const val DB_NAME = "migration-test.db"
     }
