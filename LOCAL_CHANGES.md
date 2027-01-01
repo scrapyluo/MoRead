@@ -15,13 +15,14 @@
 ## 2027-01-01 · 会话 `bd4af7d7-c7df-46ac-8a80-35d0fcd18aa8`
 
 - 会话记录：`C:\Users\79260\.claude\projects\d--Projects-MoRead-main\bd4af7d7-c7df-46ac-8a80-35d0fcd18aa8.jsonl`
-- 相关提交：`725ccf0`（`feat/companion-tool-model`，推送至 `origin/feat/companion-tool-model`）；本文件更新见紧随其后的 docs 提交
+- 相关提交：`725ccf0`、`3103d9e`（`feat/companion-tool-model`，已推送至 `origin/feat/companion-tool-model`）；本文件更新见 `bb1d395` 及后续 docs 提交
 - [功能] 查词弹层词典选择改为下拉菜单（`DictionaryLookupDialog.kt`）：原横向滚动 `FilterChip` 行改为「当前词典 ▾」按钮 + 并排独立「AI 词典」按钮；菜单内长词典名最多两行换行显示，当前项打勾，默认词典标「默认」，未收录当前词的标「未收录」；新增纯函数 `resolveDictionarySelection`（本次显式选择 → 默认词典且已收录 → 首本已收录 → 默认词典 → 首本可用）。
 - [功能] 默认词典设置：`ReaderSettings.defaultDictionaryId`（DataStore 键 `reader_default_dictionary_id`）与 `ReaderSettingsRepository.setDefaultDictionary`；词典管理页顶部「默认词典」选择行（自动 / 指定词典）与每本词典的「设为默认词典」；删除默认词典时清空偏好，停用的默认词典查词时跳过；弹层内临时切换仅对当前词生效。
 - [功能] 本地已启用词典全部未收录时自动使用 AI 词典：`EnglishLearningState.autoAi`，`EnglishLearningViewModel.lookup` 在 `definitions` 为空且有已启用词典时自动调用 `aiLookup()`；没有任何已启用词典时保持导入提示、不自动消耗模型额度；AI 视图与手动点击 AI 词典的行为不变。
 - [功能] 词典重命名：`LocalDictionaryRepository.rename` 校验空名/占位名（Title、Untitled 等）/40 字上限后写回词典目录 `title.txt`，管理页新增「重命名」底部编辑面板；默认词典按 id 关联，重命名不影响默认关系。
 - [BUG修复] `MoReadChoiceDialog` 的 `LazyColumn` 改用 `itemsIndexed` 按位置作 key，避免两本同名词典（不同版本）触发重复 key 崩溃。
 - [工程] 补充/更新测试：`DictionarySelectionTest`、`DictionaryManagerVisualTest`、`DictionaryLookupViewModelTest`（自动 AI、删除清默认、重命名）、`DictionaryManagementTest`（重命名校验）、`DictionaryLookupVisualTest`（下拉切换、默认优先、未收录回退、自动 AI）；新增中英文文案与 `docs/CODE_MAP.md` 说明。本机单测需 JDK 21（`%TEMP%\moread-jdk21`）并用 `.isolated-build/robolectric-init.gradle` 把 Robolectric 的 `android-all` jar 指向无空格目录（本机 Maven 仓库路径含空格），该 init 脚本在忽略目录中、未提交。
+- [BUG修复] `scripts/qa-release.ps1` 写入 Gitee 更新源 `releases.json` 时，Windows PowerShell 5.1 的 `@($text | ConvertFrom-Json)` 会把旧条目包成嵌套数组（`[新条目, [旧条目...]]`），应用端按列表反序列化会失败；改用 `ConvertFrom-Json -InputObject` 并展平一层，旧 feed 在下次发布时自动修复，脚本内注释保持 ASCII（PS 5.1 按 ANSI 读取无 BOM UTF-8 会吞换行）。
 
 ## 2026-12-29 ~ 2027-01-01 · 会话 `cee25c5f-c02c-4e55-a8dd-4fc2643a3b52`
 
