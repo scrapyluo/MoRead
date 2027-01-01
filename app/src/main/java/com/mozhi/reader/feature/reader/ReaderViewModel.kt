@@ -101,7 +101,8 @@ class ReaderViewModel @Inject constructor(
     private val chineseTextConverter: ChineseTextConverter,
     private val paragraphTranslations: ParagraphTranslationRepository,
     private val translationClients: AiClientFactory,
-    private val modelUsageRepository: com.mozhi.reader.core.usage.ModelUsageRepository
+    private val modelUsageRepository: com.mozhi.reader.core.usage.ModelUsageRepository,
+    private val promptResolver: com.mozhi.reader.ai.prompt.SystemPromptResolver
 ) : ViewModel(), ReaderContentController.Listener {
     /** 单段译文对应的模型调用用量记录（按 usageKey 关联）。 */
     fun paragraphUsage(usageKey: String): kotlinx.coroutines.flow.Flow<List<com.mozhi.reader.core.usage.ModelUsageRecord>> =
@@ -532,7 +533,8 @@ class ReaderViewModel @Inject constructor(
                         val parts = paragraph.text.chunked(6000)
                         val prompt = com.mozhi.reader.core.dictionary.TranslationPrompts.system(
                             resolvedLearningLanguage(body),
-                            com.mozhi.reader.core.dictionary.TranslationTarget.fromCode(mutableState.value.settings.translationTarget)
+                            com.mozhi.reader.core.dictionary.TranslationTarget.fromCode(mutableState.value.settings.translationTarget),
+                            promptResolver.snapshot(listOf("translation.paragraph"))
                         )
                         val callContext = com.mozhi.reader.core.usage.ModelCallContext(
                             purpose = com.mozhi.reader.core.diag.trace.TracePurpose.PARAGRAPH_TRANSLATION,

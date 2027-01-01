@@ -121,10 +121,14 @@ internal object BookCharactersCodec {
         }
     }
 
-    fun visible(entry: BookCharacterGuideEntity?, revision: String): VisibleBookCharacters? {
+    fun visible(
+        entry: BookCharacterGuideEntity?,
+        revision: String,
+        currentPromptVersion: Int = PROMPT_VERSION
+    ): VisibleBookCharacters? {
         entry ?: return null
         val guide = runCatching { AiJson.decodeFromString<BookCharacterGuide>(entry.contentJson) }.getOrNull() ?: return null
-        if (entry.sourceRevision != revision || entry.promptVersion !in 1..PROMPT_VERSION) {
+        if (entry.sourceRevision != revision || entry.promptVersion != currentPromptVersion) {
             val manual = guide.characters.filter { it.manualDescription != null && it.name.isNotBlank() }
                 .map { it.copy(evidence = emptyList(), attributes = emptyList(), relationships = emptyList(), dossier = null) }
             return manual.takeIf { it.isNotEmpty() }?.let { VisibleBookCharacters(entry, BookCharacterGuide(it, 0, 0, true)) }

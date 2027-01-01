@@ -43,7 +43,8 @@ class ProactiveAnnotationServiceTest {
     private val client = mockk<ChatApiClient>()
     private val media = mockk<AiMediaGenerationService>()
     private val contextRepository = mockk<ProactiveAnnotationContextRepository>()
-    private val service = ProactiveAnnotationService(factory, media, contextRepository)
+    private val service = ProactiveAnnotationService(factory, media, contextRepository,
+        com.mozhi.reader.ai.prompt.SystemPromptResolver.DEFAULT)
     private val persona = PersonaEntity(id = 2, name = "知墨", personality = "", isRoleplay = false, createdAt = 0)
     private val first = "首段原文".repeat(15)
     private val second = "末段秘密".repeat(15)

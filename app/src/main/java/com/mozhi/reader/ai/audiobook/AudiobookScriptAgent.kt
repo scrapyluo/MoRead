@@ -34,7 +34,8 @@ class AudiobookScriptAgent @Inject constructor(
     private val audiobookRepository: AudiobookRepository,
     private val readerSettingsRepository: ReaderSettingsRepository,
     private val roleExtractor: AudiobookRoleExtractor,
-    private val agentLoop: AgentLoop
+    private val agentLoop: AgentLoop,
+    private val promptResolver: com.mozhi.reader.ai.prompt.SystemPromptResolver
 ) {
     suspend fun generate(
         bookId: Long,
@@ -161,20 +162,7 @@ class AudiobookScriptAgent @Inject constructor(
         val history = listOf(
             ChatMessage(
                 ChatRole.SYSTEM,
-                """
-                你是中文小说有声书的对白归因与表演标注专家。程序已经锁定对白边界，并把对白嵌入连续原文：
-                - target="true" 的 dialogue 必须标注；存在 locked_speaker 时，role 必须原样复制该名称，禁止修改，但仍要判断情绪和表演方式。
-                - 按证据优先级判断说话人：对白前后明确“某人说/问/答” > 同段动作与称呼 > 代词与人物指代 > 连续对话的问答、轮替和话题承接 > 规则猜测。
-                - 连续对话不能机械地全部继承上一人；只有文本支持时才使用轮替。不要根据角色性别、声音或主角地位臆测。
-                - dialogue 是待分类候选，不一定是真正对白。独立方括号可能是人物发言，也可能是系统提示；引号可能是引用或强调。系统提示、引用、强调、无说话人的叙述使用“旁白”，真正对白再判断人物。
-                - role 必须逐字使用角色表中的精确名称；没有足够证据时输出 null 和低置信度，不得为凑齐结果编造角色。
-                - confidence 为 0 到 1；evidence 用不超过 24 个中文字概括直接证据。
-                - 情绪只能是开心、悲伤、愤怒、恐惧、厌恶、惊讶、中性之一；“中性”只用于真正平静、无明显潜台词的对白。
-                - instruction 用 1 到 3 个可执行短语组合，优先使用：轻声、低声、高声、急促、缓慢、颤抖、哽咽、句末短停。文本有明确表演线索时不要留空。
-                只输出 JSON，不要 Markdown。格式：
-                {"assignments":[{"segment_id":1,"role":"角色表中的精确名称","confidence":0.92,"evidence":"后置‘苏晚说’","emotion":"中性","instruction":"轻声，句末稍停"}]}
-                每个指定 segment_id 必须输出且只能输出一次，不得输出其他 ID。
-                """.trimIndent()
+                promptResolver.render("audiobook.scriptAttribution")
             ),
             ChatMessage(
                 ChatRole.USER,

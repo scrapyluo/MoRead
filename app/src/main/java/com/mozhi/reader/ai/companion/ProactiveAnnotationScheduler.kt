@@ -72,13 +72,15 @@ internal data class ProactiveBookPolicy(
     val voice: Boolean,
     val images: Boolean,
     val prompts: List<com.mozhi.reader.core.datastore.GlobalPromptPreset>,
-    val interplay: Boolean
+    val interplay: Boolean,
+    val promptRevision: String = ""
 )
 
-internal fun CompanionAutonomySettings.policyFor(bookId: Long, personaId: Long?) = ProactiveBookPolicy(
+internal fun CompanionAutonomySettings.policyFor(bookId: Long, personaId: Long?, promptRevision: String = "") = ProactiveBookPolicy(
     proactiveAnnotationsEnabled, annotationPersonasFor(personaId), annotationLimitsFor(bookId).normalized(),
     annotationVoiceActive, annotationImageActive, annotationPrompts.filter { it.enabled },
-    annotationInterplay && annotationPersonasFor(personaId).size > 1
+    annotationInterplay && annotationPersonasFor(personaId).size > 1,
+    promptRevision
 )
 
 /** One worker for the entire process. Queue is bounded to six chapters of the visible book. */
@@ -90,6 +92,7 @@ class ProactiveAnnotationScheduler @Inject constructor(
     private val settings: ReaderSettingsRepository,
     private val quota: ProactiveAnnotationQuota,
     private val service: ProactiveAnnotationService,
+    private val promptResolver: com.mozhi.reader.ai.prompt.SystemPromptResolver,
     @ApplicationScope private val applicationScope: CoroutineScope
 ) {
     private data class Trigger(val bookId: Long, val chapterIndex: Int, val timing: ProactiveAnnotationTiming)
@@ -122,10 +125,11 @@ class ProactiveAnnotationScheduler @Inject constructor(
 
     init {
         applicationScope.launch {
-            combine(settings.companionAutonomySettings, settings.activePersonaId) { autonomy, persona ->
+            combine(settings.companionAutonomySettings, settings.activePersonaId, promptResolver.overrides) { autonomy, persona, _ ->
                 autonomy to persona
             }.collect { (autonomy, persona) ->
-                applyPolicy(autonomy, persona).forEach(::enqueue)
+                val revision = promptResolver.revision(PROACTIVE_ANNOTATION_PROMPT_IDS)
+                applyPolicy(autonomy, persona, revision).forEach(::enqueue)
             }
         }
         applicationScope.launch {
@@ -155,9 +159,9 @@ class ProactiveAnnotationScheduler @Inject constructor(
     }
 
     /** Also called by enqueue: a late collector cannot invalidate a just-enqueued new policy. */
-    private fun applyPolicy(autonomy: CompanionAutonomySettings, personaId: Long?): List<Trigger> = synchronized(lock) {
+    private fun applyPolicy(autonomy: CompanionAutonomySettings, personaId: Long?, promptRevision: String): List<Trigger> = synchronized(lock) {
         val bookId = readerBook ?: return@synchronized emptyList()
-        val resolved = autonomy.policyFor(bookId, personaId)
+        val resolved = autonomy.policyFor(bookId, personaId, promptRevision)
         if (observedPolicy == resolved) return@synchronized emptyList()
         if (observedPolicy?.enabled != resolved.enabled || observedPolicy?.personaIds != resolved.personaIds) noticeVersion++
         observedPolicy = resolved
@@ -217,8 +221,9 @@ class ProactiveAnnotationScheduler @Inject constructor(
         applicationScope.launch {
             val autonomy = settings.companionAutonomySettings.first()
             val personaId = settings.activePersonaId.first()
-            applyPolicy(autonomy, personaId).filter { it != trigger }.forEach(::enqueue)
-            val policy = autonomy.policyFor(trigger.bookId, personaId)
+            val promptRevision = promptResolver.revision(PROACTIVE_ANNOTATION_PROMPT_IDS)
+            applyPolicy(autonomy, personaId, promptRevision).filter { it != trigger }.forEach(::enqueue)
+            val policy = autonomy.policyFor(trigger.bookId, personaId, promptRevision)
             if (!policy.enabled || policy.limits.timing != trigger.timing) return@launch
             val version = synchronized(lock) { policyVersion to readerVersion }
             val reportedLast = (library.getBook(trigger.bookId)?.totalChapters ?: return@launch) - 1
@@ -319,7 +324,11 @@ class ProactiveAnnotationScheduler @Inject constructor(
     }
 
     private suspend fun run(trigger: Trigger) {
-        val policy = settings.companionAutonomySettings.first().policyFor(trigger.bookId, settings.activePersonaId.first())
+        val policy = settings.companionAutonomySettings.first().policyFor(
+            trigger.bookId,
+            settings.activePersonaId.first(),
+            promptResolver.revision(PROACTIVE_ANNOTATION_PROMPT_IDS)
+        )
         for ((index, personaId) in annotationPersonaOrder(policy.personaIds, trigger.chapterIndex, policy.interplay).withIndex()) {
             if (synchronized(lock) { observedPolicy != policy || !wanted(trigger) }) break
             runForPersona(trigger, personaId, policy.personaIds.size - index)
@@ -335,7 +344,11 @@ class ProactiveAnnotationScheduler @Inject constructor(
         fun readerContextValid(): Boolean = synchronized(lock) {
             version == (policyVersion to readerVersion) && wanted(trigger)
         }
-        val initial = settings.companionAutonomySettings.first().policyFor(trigger.bookId, settings.activePersonaId.first())
+        val initial = settings.companionAutonomySettings.first().policyFor(
+            trigger.bookId,
+            settings.activePersonaId.first(),
+            promptResolver.revision(PROACTIVE_ANNOTATION_PROMPT_IDS)
+        )
         if (!initial.enabled || initial.limits.timing != trigger.timing) return
         val dao = database.proactiveAnnotationJobDao()
         fun startOfDay(): Long = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -406,7 +419,11 @@ class ProactiveAnnotationScheduler @Inject constructor(
         val ids = mutableListOf<Long>()
         suspend fun valid(): Boolean {
             if (!readerContextValid()) return false
-            val currentPolicy = settings.companionAutonomySettings.first().policyFor(trigger.bookId, settings.activePersonaId.first())
+            val currentPolicy = settings.companionAutonomySettings.first().policyFor(
+                trigger.bookId,
+                settings.activePersonaId.first(),
+                promptResolver.revision(PROACTIVE_ANNOTATION_PROMPT_IDS)
+            )
             if (currentPolicy != initial) return false
             if (library.getBook(trigger.bookId) == null || personas.getPersona(personaId) == null) return false
             val current = library.getChapter(trigger.bookId, trigger.chapterIndex) ?: return false

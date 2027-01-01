@@ -29,7 +29,8 @@ data class AiChapterRuleProposal(
 class AiChapterRuleAgent @Inject constructor(
     private val clientFactory: AiClientFactory,
     private val sessionStore: ImportSessionStore,
-    private val chapterSplitter: TxtChapterSplitter
+    private val chapterSplitter: TxtChapterSplitter,
+    private val promptResolver: com.mozhi.reader.ai.prompt.SystemPromptResolver
 ) {
     suspend fun propose(
         sessionId: String,
@@ -47,7 +48,7 @@ class AiChapterRuleAgent @Inject constructor(
         }
         val resolved = clientFactory.forRole(ModelRole.CHEAP)
         val messages = mutableListOf(
-            ChatMessage(ChatRole.SYSTEM, SYSTEM_PROMPT),
+            ChatMessage(ChatRole.SYSTEM, promptResolver.render("import.chapterRule")),
             ChatMessage(
                 ChatRole.USER,
                 buildString {
@@ -107,13 +108,6 @@ class AiChapterRuleAgent @Inject constructor(
 
     private companion object {
         const val MAX_ATTEMPTS = 3
-        val SYSTEM_PROMPT = """
-            你是 TXT 章节结构识别代理。根据跨越开头、中部、末尾的脱敏行结构样本，推断一个 Kotlin/Java 正则。
-            正则会以 MULTILINE 模式运行，必须用 ^ 和 $ 匹配完整标题行，不得匹配正文；控制在 400 字符内。
-            JSON 中的反斜杠必须正确转义。若标题存在多种稳定格式，可用非捕获分组合并。
-            只输出单个 JSON 对象，不要 Markdown、注释或额外文字：
-            {"name":"简短规则名","regex":"^...$","reason":"一句话说明判断依据"}
-        """.trimIndent()
     }
 }
 

@@ -12,33 +12,38 @@ enum class SelectionAiAction(val label: String) {
  * the context window is assembled by the caller (selection + surrounding paragraph slice).
  */
 object SelectionPrompts {
+    val PROMPT_IDS = listOf(
+        "selection.system", "selection.translate", "selection.analyze", "selection.ask"
+    )
 
-    fun system(bookTitle: String, chapterTitle: String): String = buildString {
-        append("你是「墨知」阅读器的伴读助手，正在陪用户阅读")
-        if (bookTitle.isNotBlank()) append("《").append(bookTitle).append("》")
-        if (chapterTitle.isNotBlank()) append("的「").append(chapterTitle).append("」一节")
-        append("。根据选段直接回答，使用简体中文，不复述原文，控制在三百字以内。")
-    }
+    fun system(
+        bookTitle: String,
+        chapterTitle: String,
+        prompts: PromptTemplates = PromptTemplates.DEFAULT
+    ): String = prompts.render(
+        "selection.system",
+        mapOf("bookTitle" to bookTitle, "chapterTitle" to chapterTitle)
+    )
 
     fun firstMessage(
         action: SelectionAiAction,
         selection: String,
-        context: String
+        context: String,
+        prompts: PromptTemplates = PromptTemplates.DEFAULT
     ): String {
-        val contextBlock = if (context.isNotBlank() && context != selection) {
-            "\n\n【上下文】\n$context"
-        } else {
-            ""
+        val hasContext = context.isNotBlank() && context != selection
+        val id = when (action) {
+            SelectionAiAction.TRANSLATE -> "selection.translate"
+            SelectionAiAction.ANALYZE -> "selection.analyze"
+            SelectionAiAction.ASK -> "selection.ask"
         }
-        return when (action) {
-            SelectionAiAction.TRANSLATE ->
-                "请把下面的选段翻译成现代白话中文（若已是白话文则翻译成英文），保持语气与文体：\n\n【选段】\n$selection$contextBlock"
-
-            SelectionAiAction.ANALYZE ->
-                "请解析下面的选段：讲了什么、有什么值得注意的写法或伏笔、涉及哪些人物或典故：\n\n【选段】\n$selection$contextBlock"
-
-            SelectionAiAction.ASK ->
-                "我选中了这段文字，接下来会就它提问：\n\n【选段】\n$selection$contextBlock"
-        }
+        return prompts.render(
+            id,
+            mapOf(
+                "selection" to selection,
+                "hasContext" to hasContext,
+                "context" to context
+            )
+        )
     }
 }

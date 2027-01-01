@@ -47,7 +47,7 @@ class ReadingReviewViewModelTest {
         coEvery { notes.create(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns 42
     }
     @After fun clean() { Dispatchers.resetMain() }
-    private fun model() = ReadingReviewViewModel(library, annotations, notes, personas, settings, clients, exporter)
+    private fun model() = ReadingReviewViewModel(library, annotations, notes, personas, settings, clients, exporter, com.mozhi.reader.ai.prompt.SystemPromptResolver.DEFAULT)
 
     @Test fun openingNeverCallsAiAndGenerationNeverAutosaves() = runTest {
         val vm = model()

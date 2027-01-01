@@ -124,7 +124,8 @@ class ProactiveAnnotationTimingSwitchTest {
             coEvery { library.readChapterText(any(), any()) } answers { "第" + secondArg<ChapterEntity>().chapterIndex + "章正文".repeat(40) }
             coEvery { quota.reserve(any(), any(), any(), any()) } returns ProactiveAnnotationAllowance(true, 2)
             coEvery { quota.recordCreated(any(), any(), any(), any()) } just Runs
-            scheduler = ProactiveAnnotationScheduler(database, library, personas, settings, quota, service, scope)
+            scheduler = ProactiveAnnotationScheduler(database, library, personas, settings, quota, service,
+                com.mozhi.reader.ai.prompt.SystemPromptResolver.DEFAULT, scope)
             scheduler.setReaderBook(1)
         }
     }

@@ -18,7 +18,10 @@ import kotlinx.serialization.Serializable
  * 只把已经逐条核对过的事实文字交给模型，不再发送原文，所以很便宜；也因此不给出处——
  * 经历时间线仍用核对过的原文依据。写不出来只是少一份小传，从不阻断发布。
  */
-class CharacterBiographer @Inject constructor(private val requests: KnowledgeJsonRequest) {
+class CharacterBiographer @Inject constructor(
+    private val requests: KnowledgeJsonRequest,
+    private val promptResolver: com.mozhi.reader.ai.prompt.SystemPromptResolver
+) {
 
     @Serializable
     internal data class Biography(val tagline: String = "", val bio: String = "", val arc: String = "",
@@ -42,10 +45,12 @@ class CharacterBiographer @Inject constructor(private val requests: KnowledgeJso
             targets.map { person ->
                 async {
                     val user = userMessage(person, guide.characters.map { it.name })
-                    val key = ChapterKnowledgeCodec.hash("bio|$modelKey|$PROMPT_VERSION|$progressBounded|$user")
+                    val promptSnapshot = promptResolver.snapshot(listOf("knowledge.character.biography"))
+                    val promptRevision = promptResolver.revision(listOf("knowledge.character.biography"))
+                    val key = ChapterKnowledgeCodec.hash("bio|$modelKey|$PROMPT_VERSION|$promptRevision|$progressBounded|$user")
                     val biography = try {
                         cache.load(key)?.let { runCatching { AiJson.decodeFromString(Biography.serializer(), it) }.getOrNull() }
-                            ?: requests.request(model, prompt(bookTitle, progressBounded), user, validate, ::parse).also {
+                            ?: requests.request(model, prompt(bookTitle, progressBounded, promptSnapshot), user, validate, ::parse).also {
                                 cache.store(key, person.identity, AiJson.encodeToString(Biography.serializer(), it))
                             }
                     } catch (cancelled: CancellationException) {
@@ -70,15 +75,14 @@ class CharacterBiographer @Inject constructor(private val requests: KnowledgeJso
         return enriched to results.values.map { it.second }
     }
 
-    internal fun prompt(bookTitle: String, progressBounded: Boolean): String = """
-        你是读书助手，根据已经整理好的人物事实，为《$bookTitle》里的一位人物写简短的档案。${if (progressBounded) "这些事实只来自读者已经读过的部分，不要提及之后的情节。" else ""}
-        只依据给出的事实，不使用书外知识，不补充事实里没有的情节。
-        只输出一个 JSON 对象，不要解释：
-        {"tagline":"一句话介绍，30字以内","bio":"人物小传，100–200字，一段自然段，按先后讲清来历与经历",
-         "personality":[{"trait":"四字以内的性格词","detail":"一句话说明"}],"arc":"成长与变化，一两句；看不出就留空",
-         "role":"protagonist / major / supporting 之一，按他在事实里的分量判断"}
-        personality 2–4 条。写不出的字段留空字符串或空数组。
-    """.trimIndent()
+    internal fun prompt(
+        bookTitle: String,
+        progressBounded: Boolean,
+        prompts: com.mozhi.reader.ai.prompt.PromptTemplates = com.mozhi.reader.ai.prompt.PromptTemplates.DEFAULT
+    ): String = prompts.render(
+        "knowledge.character.biography",
+        mapOf("bookTitle" to bookTitle, "progressBounded" to progressBounded)
+    )
 
     internal fun userMessage(person: BookCharacter, cast: List<String>): String = buildString {
         append("人物：").append(person.name)

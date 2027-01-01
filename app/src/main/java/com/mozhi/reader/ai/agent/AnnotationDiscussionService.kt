@@ -32,7 +32,8 @@ class AnnotationDiscussionService @Inject constructor(
     private val annotationRepository: AnnotationRepository,
     private val personaRepository: PersonaRepository,
     private val settingsRepository: com.mozhi.reader.core.datastore.ReaderSettingsRepository,
-    private val userMaskStore: com.mozhi.reader.core.datastore.UserMaskStore
+    private val userMaskStore: com.mozhi.reader.core.datastore.UserMaskStore,
+    private val promptResolver: com.mozhi.reader.ai.prompt.SystemPromptResolver
 ) {
     sealed interface Event {
         data class Text(val delta: String) : Event
@@ -65,6 +66,7 @@ class AnnotationDiscussionService @Inject constructor(
             val personaNames = personaRepository.getPersonas().associate { it.id to it.name }
             val neighborhood = loadAnchorNeighborhood(book, annotation, scope)
             val transcript = buildDiscussionTranscript(annotation, replies, personaNames)
+            val promptSnapshot = promptResolver.snapshot(listOf("companion.discussion", "companion.discussionRequest"))
             val system = buildDiscussionSystemPrompt(
                 persona = persona,
                 book = book,
@@ -74,7 +76,8 @@ class AnnotationDiscussionService @Inject constructor(
                 neighborhood = neighborhood,
                 transcript = transcript,
                 readingScope = scope,
-                roundtable = roundtable
+                roundtable = roundtable,
+                prompts = promptSnapshot
             )
             val latestUser = replies.lastOrNull { it.personaId == null }?.contentMarkdown
                 ?: annotation.note.takeIf { annotation.personaId == null && it.isNotBlank() }
@@ -98,7 +101,8 @@ class AnnotationDiscussionService @Inject constructor(
                     ChatRole.USER,
                     discussionRequest(persona.name, latestUser, roundtable,
                         othersSpoke = replies.any { it.personaId != null && it.personaId != personaId } ||
-                            (annotation.personaId != null && annotation.personaId != personaId && annotation.note.isNotBlank()))
+                            (annotation.personaId != null && annotation.personaId != personaId && annotation.note.isNotBlank()),
+                        prompts = promptSnapshot)
                 )
             )
             val text = StringBuilder()
@@ -164,16 +168,21 @@ class AnnotationDiscussionService @Inject constructor(
 }
 
 /** 这一次发言的请求语。「大家聊聊」时让角色接着别人的话说，而不是各自对着原文再点评一遍。 */
-internal fun discussionRequest(personaName: String, latestUser: String?, roundtable: Boolean, othersSpoke: Boolean): String = buildString {
-    when {
-        roundtable && latestUser != null -> append("用户在这段讨论里说：「").append(latestUser).append("」，并请大家一起聊聊。\n")
-        roundtable -> append("用户请大家一起聊聊这段划线原文。\n")
-        latestUser != null -> append("用户在这段讨论里说：「").append(latestUser).append("」\n")
-        else -> append("用户邀请你点评这段划线原文，没有附加想法。\n")
-    }
-    if (roundtable && othersSpoke) append("前面已经有人说过了：接着他们的话说，可以点名赞同、反驳或补充，别重复已经说过的意思。\n")
-    append("请以").append(personaName).append("的身份直接给出你在讨论串里的下一条发言。")
-}
+internal fun discussionRequest(
+    personaName: String,
+    latestUser: String?,
+    roundtable: Boolean,
+    othersSpoke: Boolean,
+    prompts: com.mozhi.reader.ai.prompt.PromptTemplates = com.mozhi.reader.ai.prompt.PromptTemplates.DEFAULT
+): String = prompts.render(
+    "companion.discussionRequest",
+    mapOf(
+        "roundtable" to roundtable,
+        "latestUser" to latestUser,
+        "othersClause" to (roundtable && othersSpoke),
+        "personaName" to personaName
+    )
+)
 
 /** 锚点邻域抽取；[readLimit] 非空时整段截到该 UTF-16 偏移（防剧透当前章后半）。 */
 internal fun extractAnchorNeighborhood(
@@ -221,40 +230,23 @@ internal fun buildDiscussionSystemPrompt(
     neighborhood: String,
     transcript: String,
     readingScope: ReadingScope,
-    roundtable: Boolean = false
-): String = buildString {
-    append("你是「").append(persona.name).append("」。")
-    if (persona.personality.isNotBlank()) {
-        append('\n').append(persona.personality.trim())
-    }
-    if (persona.speakingStyle.isNotBlank()) {
-        append("\n说话风格：").append(persona.speakingStyle.trim())
-    }
-    append("\n\n你正在和用户共读《").append(book.title).append("》")
-    if (readingScope.isWholeBook) append("，用户已关闭防剧透限制。")
-    else append("，用户最远读到第 ").append(readingScope.maxChapterIndex + 1).append(" 章内，工具只提供已读部分。")
-    append("你们在第 ").append(chapterNumber).append(" 章")
-    chapterTitle?.takeIf(String::isNotBlank)?.let { append("「").append(it).append("」") }
-    append("的一段原文旁展开段落讨论。")
-    append("\n\n被讨论的原文：\n“").append(quote.take(600)).append("”")
-    if (neighborhood.isNotBlank()) {
-        append("\n\n这段原文的上下文：\n").append(neighborhood)
-    }
-    append("\n\n目前的讨论串：\n").append(transcript)
-    append("\n\n规则：")
-    if (roundtable) {
-        append("\n- 这是几个人轮流各说一句的闲聊：只说一个观点，两三句话，不超过 80 字；讨论串里别人的发言是别人说的，不要当成你自己的话")
-    } else {
-        append("\n- 这是段落旁的讨论区，回复要短小、口语化、直接说观点，一般不超过 150 字")
-    }
-    append("\n- 不用 Markdown 标题和列表，像聊天一样自然")
-    if (!readingScope.isWholeBook) {
-        append("\n- 只谈用户已读到的内容，绝不涉及第 ")
-            .append(readingScope.maxChapterIndex + 1)
-            .append(" 章未读部分及之后的剧情；以工具提供的可读范围为准")
-    }
-    append("\n- 涉及前文人物、承诺、伏笔或因果而当前材料不足时，先用 search_book / grep_book 查找，再用 read_book_section 核对。检索范围覆盖所有允许读取的章节，不限最近几章；不能把少量命中当作完整结论")
-    if (!persona.isRoleplay) {
-        append("\n- 你是阅读助手：观点务实、聚焦文本本身")
-    }
-}
+    roundtable: Boolean = false,
+    prompts: com.mozhi.reader.ai.prompt.PromptTemplates = com.mozhi.reader.ai.prompt.PromptTemplates.DEFAULT
+): String = prompts.render(
+    "companion.discussion",
+    mapOf(
+        "name" to persona.name,
+        "personality" to persona.personality.trim(),
+        "speakingStyle" to persona.speakingStyle.trim(),
+        "bookTitle" to book.title,
+        "wholeBook" to readingScope.isWholeBook,
+        "maxChapterNumber" to readingScope.maxChapterIndex + 1,
+        "chapterNumber" to chapterNumber,
+        "chapterTitle" to chapterTitle.orEmpty(),
+        "quote" to quote.take(600),
+        "neighborhood" to neighborhood,
+        "transcript" to transcript,
+        "roundtable" to roundtable,
+        "showAssistantRule" to !persona.isRoleplay
+    )
+)

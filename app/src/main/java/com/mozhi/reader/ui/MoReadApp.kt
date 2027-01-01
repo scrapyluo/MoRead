@@ -114,6 +114,8 @@ import com.mozhi.reader.feature.settings.BackupSettingsScreen
 import com.mozhi.reader.feature.settings.DataSettingsScreen
 import com.mozhi.reader.feature.settings.FontLibraryScreen
 import com.mozhi.reader.feature.settings.GlobalPresetSettingsScreen
+import com.mozhi.reader.feature.settings.SystemPromptEditorScreen
+import com.mozhi.reader.feature.settings.SystemPromptSettingsScreen
 import com.mozhi.reader.feature.settings.ImageGenSettingsScreen
 import com.mozhi.reader.feature.settings.ImageLibraryScreen
 import com.mozhi.reader.feature.settings.ProactiveAnnotationSettingsScreen
@@ -361,7 +363,8 @@ fun MoReadApp(
                         viewModel = hiltViewModel<SettingsViewModel>(settingsEntry),
                         onOpenChatDisplay = { navController.navigate("settings-chat-display") },
                         onOpenProactive = { navController.navigate("settings-proactive") },
-                        onOpenMemory = { navController.navigate("settings-memory") }
+                        onOpenMemory = { navController.navigate("settings-memory") },
+                        onOpenSystemPrompts = { navController.navigate("system-prompts") }
                     )
                 }
                 settingsComposable("settings-chat-display", navController) { entry ->
@@ -472,6 +475,17 @@ fun MoReadApp(
                 }
                 settingsComposable("global-presets", navController) {
                     GlobalPresetSettingsScreen(onBack = navController::popBackStack)
+                }
+                settingsComposable("system-prompts", navController) {
+                    SystemPromptSettingsScreen(
+                        onBack = navController::popBackStack,
+                        onOpenPrompt = { promptId -> navController.navigate("system-prompts/$promptId") },
+                        onOpenGlobalPresets = { navController.navigate("global-presets") },
+                        onOpenAnnotationPrompts = { navController.navigate("annotation-prompts") }
+                    )
+                }
+                settingsComposable("system-prompts/{promptId}", navController) {
+                    SystemPromptEditorScreen(onBack = navController::popBackStack)
                 }
                 settingsComposable("user-masks", navController) {
                     UserMaskSettingsScreen(onBack = navController::popBackStack)

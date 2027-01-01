@@ -93,7 +93,7 @@ class StageDirectorCacheTest {
         val client = mockk<ChatApiClient>()
         coEvery { factory.forRole(ModelRole.CHEAP) } returns ResolvedChatClient(client, ChatOptions.Default, mockk(), "cheap")
         coEvery { client.chat(any(), options = ChatOptions.Default) } returns """{"scenes":[{"p":0,"setting":"INTERIOR"}],"key":[]}"""
-        return Triple(StageDirector(dagger.Lazy { factory }, context), factory, client)
+        return Triple(StageDirector(dagger.Lazy { factory }, com.mozhi.reader.ai.prompt.SystemPromptResolver.DEFAULT, context), factory, client)
     }
 
     @Test fun `逐章缓存命中不解析模型且同正文哈希碰撞仍重新调用`() = runBlocking {
@@ -138,7 +138,8 @@ class StageDirectorCacheTest {
             assertEquals(director.userPrompt("标题", StageEra.ANCIENT, windows[i]), user)
             for (paragraph in windows.drop(i + 1).flatMap { it.paragraphs }) assertFalse(user.contains("[${paragraph.index}] "))
         }
-        val file = temporary.root.resolve("stage-director/1/0-${body.hashCode().toUInt().toString(16)}.json")
+        val revision = com.mozhi.reader.ai.prompt.SystemPromptResolver.DEFAULT.revision(listOf("stage.director"))
+        val file = temporary.root.resolve("stage-director/1/0-${body.hashCode().toUInt().toString(16)}-${revision.take(12)}.json")
         file.writeText("broken")
         assertNull(director.cached(1, 0, body))
     }

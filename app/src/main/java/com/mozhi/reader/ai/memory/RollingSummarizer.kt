@@ -4,6 +4,7 @@ import com.mozhi.reader.ai.client.AiClientException
 import com.mozhi.reader.ai.client.AiClientFactory
 import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatRole
+import com.mozhi.reader.ai.prompt.SystemPromptResolver
 import com.mozhi.reader.core.database.dao.ChatDao
 import com.mozhi.reader.core.diag.trace.ApiTraceContext
 import com.mozhi.reader.core.diag.trace.TracePolicy
@@ -25,7 +26,8 @@ import kotlin.coroutines.cancellation.CancellationException
 @Singleton
 class RollingSummarizer @Inject constructor(
     private val chatDao: ChatDao,
-    private val clientFactory: dagger.Lazy<AiClientFactory>
+    private val clientFactory: dagger.Lazy<AiClientFactory>,
+    private val promptResolver: SystemPromptResolver
 ) {
     /**
      * 为 [conversationId] 推进一次提要。返回 true 表示提要有更新（调用方可据此决定是否重取）。
@@ -68,7 +70,7 @@ class RollingSummarizer @Inject constructor(
         val summary = try {
             resolved.client.chat(
                 messages = listOf(
-                    ChatMessage(ChatRole.SYSTEM, SYSTEM_PROMPT),
+                    ChatMessage(ChatRole.SYSTEM, promptResolver.render("companion.rollingSummary")),
                     ChatMessage(ChatRole.USER, userPrompt(refreshed.rollingSummary, work))
                 ),
                 options = resolved.options.copy(trace = trace)
@@ -114,17 +116,4 @@ class RollingSummarizer @Inject constructor(
             this is AiClientException.InvalidKey ||
             this is AiClientException.Unsupported ||
             this is IllegalArgumentException
-
-    private companion object {
-        val SYSTEM_PROMPT = """
-            你在维护一段对话的「前情提要」，供自己在后续对话中回顾。
-            要求：
-            1. 整段重写，而不是在旧提要后面追加；把旧提要与新内容融合成连贯的一段。
-            2. 只保留后续对话仍用得上的信息：用户的诉求与偏好、已达成的结论与约定、
-               正在进行的话题；寒暄、重复确认、已经结束且无后续影响的细节一律丢弃。
-            3. 用第一人称「我」指代你自己，「用户」指代对方。
-            4. 不超过 600 字，不使用 Markdown 标题或列表符号，直接输出提要正文。
-            5. 只依据给出的对话内容，不得引入书中尚未提及的情节或任何推测。
-        """.trimIndent()
-    }
 }

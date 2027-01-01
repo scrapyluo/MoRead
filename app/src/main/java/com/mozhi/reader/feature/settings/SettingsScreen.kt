@@ -43,6 +43,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.Colorize
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.FontDownload
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Hub
@@ -235,7 +236,8 @@ fun AiAndCompanionSettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
     onOpenChatDisplay: () -> Unit = {},
     onOpenProactive: () -> Unit = {},
-    onOpenMemory: () -> Unit = {}
+    onOpenMemory: () -> Unit = {},
+    onOpenSystemPrompts: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     // 一级只放入口与一行状态摘要；开关都收进二级页，第一次打开不必读完二十行。
@@ -247,6 +249,8 @@ fun AiAndCompanionSettingsScreen(
                 MoReadRow(icon = Icons.Outlined.Language, title = stringResource(R.string.settings_web_search), subtitle = stringResource(R.string.settings_web_search_summary), onClick = onOpenWebSearch)
                 MoReadRowDivider()
                 MoReadRow(icon = Icons.Outlined.Tune, title = stringResource(R.string.settings_global_presets), subtitle = stringResource(R.string.settings_global_presets_summary), onClick = onOpenGlobalPresets)
+                MoReadRowDivider()
+                MoReadRow(icon = Icons.Outlined.Description, title = stringResource(R.string.settings_system_prompts), subtitle = stringResource(R.string.settings_system_prompts_summary), onClick = onOpenSystemPrompts)
                 MoReadRowDivider()
                 MoReadRow(icon = Icons.Outlined.PersonOutline, title = stringResource(R.string.settings_user_masks), subtitle = stringResource(R.string.settings_user_masks_summary), onClick = onOpenUserMasks)
             }

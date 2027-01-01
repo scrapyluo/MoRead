@@ -25,7 +25,7 @@ class CharacterResearchPipelineTest {
     private val cache = MemoryCache()
     private val agent = CharacterResearchAgent(
         AgentLoop(mockk(), dagger.Lazy { error("unused") }, dagger.Lazy { error("unused") }, dagger.Lazy { error("unused") }, AgentToolExecutor { }),
-        KnowledgeJsonRequest(KnowledgeRequestLimiter()), mockk(relaxed = true))
+        KnowledgeJsonRequest(KnowledgeRequestLimiter()), mockk(relaxed = true), com.mozhi.reader.ai.prompt.SystemPromptResolver.DEFAULT)
 
     private fun request() = CharacterResearchRequest(1, "灯塔来信", ReadingScope.WholeBook, false, chapters, { "第${it + 1}章" },
         model, null, "model-key", cache) {}

@@ -41,7 +41,8 @@ class AudiobookRoleExtractor @Inject constructor(
     private val agentLoop: AgentLoop,
     private val systemTtsSpeaker: SystemTtsSpeaker,
     private val settingsStore: TtsSettingsStore,
-    private val readerToolset: ReaderToolset
+    private val readerToolset: ReaderToolset,
+    private val promptResolver: com.mozhi.reader.ai.prompt.SystemPromptResolver
 ) {
     suspend fun extract(
         bookId: Long, useAi: Boolean, chapterIndex: Int? = null,
@@ -92,7 +93,7 @@ class AudiobookRoleExtractor @Inject constructor(
         val output = StringBuilder()
         agentLoop.runDetached(
             history = listOf(
-                ChatMessage(ChatRole.SYSTEM, "你是有声书选角导演。为给定角色含旁白选择音色，结合身份、性格、年龄、性别；主要角色尽量不同，候选不足时允许复用。只能使用提供的精确角色名和音色ID，不能编造。只输出JSON：{\"voiceAssignments\":{\"角色名\":\"voice-id\"}}"),
+                ChatMessage(ChatRole.SYSTEM, promptResolver.render("audiobook.voiceAssign")),
                 ChatMessage(ChatRole.USER, "角色：\n"+characters+"\n候选音色：\n"+candidates)
             ), tools = emptyList(), maxRounds = 1, modelRole = ModelRole.CHEAP
         ).collect { if (it is AgentEvent.Text) output.append(it.text) }
@@ -121,12 +122,7 @@ class AudiobookRoleExtractor @Inject constructor(
         val history = listOf(
             ChatMessage(
                 ChatRole.SYSTEM,
-                """
-                你是小说有声书角色识别专家。你可以检索整本书核对人物，但不得写批注、笔记、摘要或生成图片。
-                只输出一个 JSON 对象，不要 Markdown。格式：
-                {"roles":[{"name":"角色名","aliases":["别名"],"gender":"MALE|FEMALE|UNSPECIFIED","identity":"简述","frequency":12}],"voiceAssignments":{"角色名":"voice-id"}}
-                规则：旁白不放在 roles；角色名必须是人名或稳定称呼，不得使用“他、她、我、你”；只保留实际说话角色；voiceAssignments 只能使用候选音色 id。综合年龄、身份、性格、性别和声音标签分配；主要角色尽量使用不同音色，没有性别信息的音色不要臆断。将同一人物的姓名、绰号、敬称合并为一个角色的 aliases。
-                """.trimIndent()
+                promptResolver.render("audiobook.roleRecognition")
             ),
             ChatMessage(
                 ChatRole.USER,

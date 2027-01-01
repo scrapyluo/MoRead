@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mozhi.reader.ai.client.AiClientException
 import com.mozhi.reader.ai.media.AiMediaGenerationService
+import com.mozhi.reader.ai.prompt.SystemPromptResolver
 import com.mozhi.reader.core.speech.SystemTtsSpeaker
 import com.mozhi.reader.core.speech.TtsEngineMode
 import com.mozhi.reader.core.speech.TtsSettingsStore
@@ -48,7 +49,8 @@ class ReaderSelectionMediaViewModel @Inject constructor(
     private val mediaService: AiMediaGenerationService,
     private val ttsSettingsStore: TtsSettingsStore,
     private val systemTtsSpeaker: SystemTtsSpeaker,
-    private val listenEngine: com.mozhi.reader.ai.listen.ListenEngine
+    private val listenEngine: com.mozhi.reader.ai.listen.ListenEngine,
+    private val promptResolver: SystemPromptResolver
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(SelectionMediaUiState())
     val uiState = mutableState.asStateFlow()
@@ -172,25 +174,29 @@ class ReaderSelectionMediaViewModel @Inject constructor(
         val selected = selection.trim().take(MAX_IMAGE_SOURCE_CHARS)
         if (selected.isEmpty()) return
         val nearby = contextText.trim().take(MAX_IMAGE_CONTEXT_CHARS)
-        val fallbackPrompt = buildString {
-            append("小说插画，忠实表现以下选段；无文字、无水印。")
-            if (bookTitle.isNotBlank()) append("书名《").append(bookTitle).append("》。")
-            if (chapterTitle.isNotBlank()) append("章节：").append(chapterTitle).append("。")
-            append("画面内容：").append(selected)
-            if (nearby.isNotBlank()) append("。附近语境：").append(nearby)
+        viewModelScope.launch {
+            val fallbackPrompt = promptResolver.snapshot(listOf("selection.imageFallback")).render(
+                "selection.imageFallback",
+                mapOf(
+                    "bookTitle" to bookTitle,
+                    "chapterTitle" to chapterTitle,
+                    "selection" to selected,
+                    "nearby" to nearby
+                )
+            )
+            generateImage(
+                SelectionImageGeneration(
+                    bookId = bookId,
+                    chapterIndex = chapterIndex,
+                    charOffset = charOffset,
+                    textAnchorJson = textAnchorJson,
+                    sourceText = selection,
+                    basePrompt = fallbackPrompt
+                ),
+                prompt = fallbackPrompt,
+                keepPreview = false
+            )
         }
-        generateImage(
-            SelectionImageGeneration(
-                bookId = bookId,
-                chapterIndex = chapterIndex,
-                charOffset = charOffset,
-                textAnchorJson = textAnchorJson,
-                sourceText = selection,
-                basePrompt = fallbackPrompt
-            ),
-            prompt = fallbackPrompt,
-            keepPreview = false
-        )
     }
 
     /** Reuses the original selection/anchor while letting the user re-roll or revise the prompt. */

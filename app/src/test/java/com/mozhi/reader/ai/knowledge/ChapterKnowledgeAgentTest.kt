@@ -22,7 +22,7 @@ class ChapterKnowledgeAgentTest {
             type = AiProviderType.CHAT, createdAt = 1), "extractor")
     private val agent = ChapterKnowledgeAgent(
         AgentLoop(mockk(), dagger.Lazy { error("unused") }, dagger.Lazy { error("unused") },
-            dagger.Lazy { error("unused") }, AgentToolExecutor { }), KnowledgeRequestLimiter())
+            dagger.Lazy { error("unused") }, AgentToolExecutor { }), KnowledgeRequestLimiter(), com.mozhi.reader.ai.prompt.SystemPromptResolver.DEFAULT)
 
     @Test fun proseAndMarkdownWrappedTextIsVerifiedWithoutASecondRequest() = runBlocking {
         client.responses += listOf(ChatDelta.Text("整理如下：\n```JSON\n"), ChatDelta.Text(valid + "\n```"))

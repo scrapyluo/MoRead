@@ -228,7 +228,7 @@ class AgentLoopTest {
             attachmentStore = dagger.Lazy { error("no attachments in these tests") },
             // 这些用例的会话都没有前情提要，摘要器只会被问一次 block("")。
             rollingSummarizer = dagger.Lazy {
-                RollingSummarizer(dao, dagger.Lazy { error("summariser never calls the factory here") })
+                RollingSummarizer(dao, dagger.Lazy { error("summariser never calls the factory here") }, com.mozhi.reader.ai.prompt.SystemPromptResolver.DEFAULT)
             },
             toolExecutor = AgentToolExecutor { }
         )
@@ -239,7 +239,7 @@ class AgentLoopTest {
             clientFactory = dagger.Lazy { factory },
             attachmentStore = dagger.Lazy { error("no attachments in these tests") },
             rollingSummarizer = dagger.Lazy {
-                RollingSummarizer(dao, dagger.Lazy { error("summariser never calls the factory here") })
+                RollingSummarizer(dao, dagger.Lazy { error("summariser never calls the factory here") }, com.mozhi.reader.ai.prompt.SystemPromptResolver.DEFAULT)
             },
             toolExecutor = AgentToolExecutor { }
         )

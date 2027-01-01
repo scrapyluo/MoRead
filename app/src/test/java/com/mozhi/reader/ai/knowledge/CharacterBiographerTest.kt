@@ -14,7 +14,7 @@ class CharacterBiographerTest {
     private val model = ResolvedChatClient(client, ChatOptions.Default,
         AiProviderEntity(id = 1, name = "test", baseUrl = "https://example.test", apiKeyAlias = "alias",
             type = AiProviderType.CHAT, createdAt = 1), "helper")
-    private val biographer = CharacterBiographer(KnowledgeJsonRequest(KnowledgeRequestLimiter()))
+    private val biographer = CharacterBiographer(KnowledgeJsonRequest(KnowledgeRequestLimiter()), com.mozhi.reader.ai.prompt.SystemPromptResolver.DEFAULT)
     private val cache = object : DossierCache {
         val rows = mutableMapOf<String, String>()
         override suspend fun load(key: String) = rows[key]

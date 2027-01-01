@@ -57,7 +57,8 @@ class BookCoverService @Inject constructor(
     private val agentLoop: AgentLoop,
     private val webSearchService: WebSearchService,
     private val webSearchSettingsStore: WebSearchSettingsStore,
-    private val imageConsistency: com.mozhi.reader.core.library.ImageConsistencyRepository
+    private val imageConsistency: com.mozhi.reader.core.library.ImageConsistencyRepository,
+    private val promptResolver: com.mozhi.reader.ai.prompt.SystemPromptResolver
 ) {
     private data class CachedCoverSearch(val savedAt: Long, val result: OnlineBookCoverSearchResult)
     private val searchCache = ConcurrentHashMap<String, CachedCoverSearch>()
@@ -159,12 +160,7 @@ class BookCoverService @Inject constructor(
             history = listOf(
                 ChatMessage(
                     ChatRole.SYSTEM,
-                    """
-                    你是书籍版本与封面检索专家。根据给定书名和作者生成精确检索词。
-                    最终只输出 2 到 3 行图片搜索词，每行一个，不要解释、编号、Markdown 或 JSON。
-                    每行必须指向这部具体作品，必须包含作品名或可靠别名，并包含作者（已知时）以及“书籍封面”或“book cover”。
-                    禁止只搜索作者、人物、影视演员或泛题材；优先查询正式出版封面、原版封面和常见译本封面。
-                    """.trimIndent()
+                    promptResolver.render("cover.searchQueries")
                 ),
                 ChatMessage(
                     ChatRole.USER,
@@ -315,11 +311,7 @@ class BookCoverService @Inject constructor(
             history = listOf(
                 ChatMessage(
                     ChatRole.SYSTEM,
-                    """
-                    你是书籍封面艺术总监。根据书籍信息与开篇摘要提炼题材、时代、地点和视觉意象；
-                    最终只输出一段中文生图提示词，不要解释，不要 Markdown，
-                    包含主体、环境、构图、色彩、光线、媒介风格与应避开的剧透。封面不需要任何文字。
-                    """.trimIndent()
+                    promptResolver.render("cover.artDirector")
                 ),
                 ChatMessage(ChatRole.USER, "请为《${book.title}》（${book.author.ifBlank { "未知作者" }}）设计封面。开篇摘要：${excerpt.ifBlank { "暂无" }}")
             ),

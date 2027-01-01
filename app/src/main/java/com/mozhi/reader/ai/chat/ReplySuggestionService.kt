@@ -5,6 +5,7 @@ import com.mozhi.reader.ai.client.AiClientFactory
 import com.mozhi.reader.ai.client.AiJson
 import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatRole
+import com.mozhi.reader.ai.prompt.SystemPromptResolver
 import com.mozhi.reader.core.database.entity.MessageEntity
 import com.mozhi.reader.core.diag.trace.ApiTraceContext
 import com.mozhi.reader.core.diag.trace.TracePurpose
@@ -55,7 +56,8 @@ internal object ReplySuggestionParser {
  */
 @Singleton
 class ReplySuggestionService @Inject constructor(
-    private val clientFactory: AiClientFactory
+    private val clientFactory: AiClientFactory,
+    private val promptResolver: SystemPromptResolver
 ) {
     suspend fun suggest(
         conversationId: Long,
@@ -82,20 +84,14 @@ class ReplySuggestionService @Inject constructor(
             messages = listOf(
                 ChatMessage(
                     ChatRole.SYSTEM,
-                    buildString {
-                        append("你是阅读应用「墨知」伴读聊天的输入联想助手。")
-                        if (bookTitle.isNotBlank()) {
-                            append("用户正在阅读《").append(bookTitle).append("》，")
-                        }
-                        append("对话对象是角色「").append(personaName.ifBlank { "伴读" }).append("」。")
-                        append(
-                            "根据对话记录，替用户拟 ${ReplySuggestionParser.MAX_SUGGESTIONS} 条 TA 接下来" +
-                                "可能想发送的回复：口语化简体中文，每条不超过 16 个字，" +
-                                "彼此角度不同（追问、回应感受、换话题皆可），" +
-                                "不要剧透用户还没读到的内容，不要重复对话里已有的话。" +
-                                "只输出 JSON 字符串数组，不要 Markdown，不要解释。"
+                    promptResolver.snapshot(listOf("companion.replySuggestion")).render(
+                        "companion.replySuggestion",
+                        mapOf(
+                            "bookTitle" to bookTitle,
+                            "personaName" to personaName.ifBlank { "伴读" },
+                            "maxSuggestions" to ReplySuggestionParser.MAX_SUGGESTIONS
                         )
-                    }
+                    )
                 ),
                 ChatMessage(ChatRole.USER, transcript.take(MAX_TRANSCRIPT_CHARS))
             ),

@@ -37,7 +37,8 @@ class LibraryCompanionRunnerTest {
     private val tracker = CompanionGenerationTracker()
     private val settings = mockk<ReaderSettingsRepository>()
     private val traceStore = mockk<SessionTraceStore>(relaxed = true)
-    private val runner = LibraryCompanionRunner(chats, personas, masks, guard, tools, loop, tracker, settings, traceStore, scope)
+    private val runner = LibraryCompanionRunner(chats, personas, masks, guard, tools, loop, tracker, settings, traceStore,
+        com.mozhi.reader.ai.prompt.SystemPromptResolver.DEFAULT, scope)
     private val conversation = ConversationEntity(id = 1, bookId = null, title = "闲聊", type = LibraryBookScopes.CONVERSATION_TYPE, createdAt = 1)
     private val committed = MessageEntity(id = 9, conversationId = 1, role = "assistant", content = "完整回复", createdAt = 2, clientRoundId = "r1")
 

@@ -34,7 +34,7 @@ feature/companion/PersonaEditorViewModel.kt	19
 feature/companion/PersonaMemoryScreen.kt	24
 feature/companion/PersonaMemoryViewModel.kt	7
 feature/companion/TabletCompanionHome.kt	18
-feature/importer/AiChapterRuleAgent.kt	30
+feature/importer/AiChapterRuleAgent.kt	29
 feature/importer/BatchImportRequestStore.kt	2
 feature/importer/BatchImportWorker.kt	8
 feature/importer/BookEmbeddingWorker.kt	4
@@ -82,7 +82,7 @@ feature/reader/CompanionWorkspace.kt	6
 feature/reader/DictionaryLookupDialog.kt	16
 feature/reader/DictionaryManagerDialog.kt	17
 feature/reader/DictionaryWebContent.kt	6
-feature/reader/EnglishLearningViewModel.kt	11
+feature/reader/EnglishLearningViewModel.kt	10
 feature/reader/ExtractedCharacterCardDialog.kt	9
 feature/reader/ReaderAiSheet.kt	6
 feature/reader/ReaderAiViewModel.kt	4
@@ -106,7 +106,7 @@ feature/reader/ReaderScreen.kt	11
 feature/reader/ReaderScrollPane.kt	2
 feature/reader/ReaderSearch.kt	10
 feature/reader/ReaderSelectionController.kt	1
-feature/reader/ReaderSelectionMediaViewModel.kt	19
+feature/reader/ReaderSelectionMediaViewModel.kt	14
 feature/reader/ReaderSettingsSheet.kt	2
 feature/reader/ReaderStyleEditorComponents.kt	17
 feature/reader/ReaderSyntaxHighlightEditor.kt	59
@@ -145,7 +145,7 @@ feature/review/ReadingReviewComposer.kt	29
 feature/review/ReadingReviewDetails.kt	78
 feature/review/ReadingReviewModels.kt	17
 feature/review/ReadingReviewScreen.kt	25
-feature/review/ReadingReviewViewModel.kt	37
+feature/review/ReadingReviewViewModel.kt	30
 feature/review/ReviewBookSelector.kt	11
 feature/review/ReviewCompanionPanel.kt	5
 feature/review/ReviewExporter.kt	11
@@ -180,8 +180,10 @@ feature/settings/SettingsViewModel.kt	2
 feature/settings/SpeechCacheScreen.kt	25
 feature/settings/SpeechCacheViewModel.kt	4
 feature/settings/StorageDistributionChart.kt	11
-feature/settings/TraceScreen.kt	50
-feature/settings/TraceViewModel.kt	22
+feature/settings/TraceCallsScreen.kt	23
+feature/settings/TraceCallsViewModel.kt	3
+feature/settings/TraceScreen.kt	66
+feature/settings/TraceViewModel.kt	25
 feature/settings/TtsSettingsScreen.kt	56
 feature/settings/TtsSettingsViewModel.kt	12
 feature/settings/TtsVoiceLibraryScreen.kt	77

@@ -16,7 +16,8 @@ import kotlinx.serialization.json.Json
 @Singleton
 class TextReplacementRuleAgent @Inject constructor(
     private val clientFactory: AiClientFactory,
-    private val libraryRepository: LibraryRepository
+    private val libraryRepository: LibraryRepository,
+    private val promptResolver: com.mozhi.reader.ai.prompt.SystemPromptResolver
 ) {
     suspend fun propose(bookId: Long, requirement: String): ReaderTextReplacementRule {
         val cleanRequirement = requirement.trim()
@@ -26,7 +27,7 @@ class TextReplacementRuleAgent @Inject constructor(
         val resolved = clientFactory.forRole(ModelRole.CHAT)
         val raw = resolved.client.chat(
             messages = listOf(
-                ChatMessage(ChatRole.SYSTEM, SYSTEM_PROMPT),
+                ChatMessage(ChatRole.SYSTEM, promptResolver.render("import.textReplacement")),
                 ChatMessage(
                     ChatRole.USER,
                     buildString {
@@ -101,13 +102,5 @@ class TextReplacementRuleAgent @Inject constructor(
         const val MAX_BOOK_SAMPLE_CHARS = 72_000
         const val MAX_CHAPTER_SAMPLE_CHARS = 4_000
         const val MAX_REPLACEMENT_CHARS = 4_000
-        val SYSTEM_PROMPT = """
-            You create safe Kotlin/Java regex cleanup rules for a local ebook reader.
-            Inspect the supplied excerpts and satisfy the user's cleanup request without removing normal story text.
-            Return exactly one JSON object and nothing else:
-            {"name":"short Chinese name","pattern":"Kotlin regex","replacement":"replacement text, empty to delete","ignoreCase":false}
-            The regex will be applied independently to each chapter with MULTILINE enabled. Prefer narrow anchors and explicit
-            ad/contact/QQ/group patterns over broad wildcards. Do not use destructive rules unless the excerpts demonstrate them.
-        """.trimIndent()
     }
 }

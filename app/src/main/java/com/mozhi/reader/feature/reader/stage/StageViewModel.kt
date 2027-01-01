@@ -173,8 +173,9 @@ class StageViewModel @Inject constructor(
         viewModelScope.launch { load() }
         viewModelScope.launch {
             stageSettings.map { it.aiDirector }.distinctUntilChanged().collect { enabled ->
-                if (enabled) mutableState.value.chapter?.let(::requestDirection)
-                else {
+                if (enabled) {
+                    mutableState.value.chapter?.let { requestDirection(it) }
+                } else {
                     directorJobs.values.toList().forEach { it.cancel() }
                     directorJobs.clear()
                     directorAttempted.clear()
@@ -367,7 +368,7 @@ class StageViewModel @Inject constructor(
     }
 
     /** 请求挂在应用作用域；缓存与网络在导演内部切到后台，章缓存和舞台状态只在主线程替换。 */
-    private fun requestDirection(chapter: StageChapter) {
+    private suspend fun requestDirection(chapter: StageChapter) {
         if (!stageSettings.value.aiDirector || chapter.index in directorJobs) return
         val cached = stageDirector.cached(bookId, chapter.index, chapter.body)
         if (cached != null) {

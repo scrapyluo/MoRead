@@ -10,6 +10,7 @@ import com.mozhi.reader.core.diag.trace.ApiTraceContext
 import com.mozhi.reader.core.diag.trace.TracePolicy
 import com.mozhi.reader.core.diag.trace.TracePurpose
 import com.mozhi.reader.ai.client.ChatRole
+import com.mozhi.reader.ai.prompt.SystemPromptResolver
 import com.mozhi.reader.core.database.dao.ChatDao
 import com.mozhi.reader.core.database.dao.PersonaDao
 import com.mozhi.reader.core.database.entity.MessageEntity
@@ -142,7 +143,8 @@ class MemoryConsolidator @Inject constructor(
     private val clientFactory: AiClientFactory,
     private val vectorStore: BoxStore,
     private val settingsRepository: ReaderSettingsRepository,
-    private val userMaskStore: UserMaskStore
+    private val userMaskStore: UserMaskStore,
+    private val promptResolver: SystemPromptResolver
 ) {
     suspend fun consolidateAvailable(
         conversationId: Long,
@@ -439,7 +441,7 @@ class MemoryConsolidator @Inject constructor(
     ): List<String> {
         val response = client.chat(
             messages = listOf(
-                ChatMessage(ChatRole.SYSTEM, SUMMARY_PROMPT),
+                ChatMessage(ChatRole.SYSTEM, promptResolver.render("companion.memorySummary")),
                 ChatMessage(ChatRole.USER, MemoryBatchPlanner.transcript(batch))
             ),
             options = options
@@ -480,7 +482,13 @@ class MemoryConsolidator @Inject constructor(
         val response = try {
             client.chat(
                 messages = listOf(
-                    ChatMessage(ChatRole.SYSTEM, operationsPrompt(includeSharedBooks)),
+                    ChatMessage(
+                        ChatRole.SYSTEM,
+                        promptResolver.render(
+                            "companion.memoryOperations",
+                            mapOf("includeSharedBooks" to includeSharedBooks)
+                        )
+                    ),
                     ChatMessage(ChatRole.USER, prompt)
                 ),
                 options = options
@@ -503,37 +511,5 @@ class MemoryConsolidator @Inject constructor(
     private companion object {
         const val SOURCE_TYPE = "CHAT_SUMMARY"
         const val NEIGHBOUR_TOP_K = 3
-
-        val SUMMARY_PROMPT = """
-            你负责把伴读对话固化为长期记忆。只提取未来交流仍有用的用户偏好、事实、约定与共同经历；
-            不记录临时寒暄，不猜测，不补充对话外信息。用角色第一人称表述，例如“用户告诉我……”。
-            只输出 JSON 字符串数组，0 到 5 条，每条独立且简洁，不要 Markdown。
-        """.trimIndent()
-
-        fun operationsPrompt(includeSharedBooks: Boolean): String = """
-            你在维护一份长期记忆库和一份用户画像。根据候选记忆与已有相似记忆，决定每条候选的处置。
-
-            输出严格为 JSON 对象，不要 Markdown：
-            {"operations":[{"action":"ADD","summary":"..."},
-                           {"action":"UPDATE","id":12,"summary":"..."},
-                           {"action":"DELETE","id":34},
-                           {"action":"NOOP"}],
-             "user_profile":"..."}
-
-            操作规则（务必保守）：
-            - ADD：这是新信息，已有记忆里没有。默认选它。
-            - UPDATE：候选与某条旧记忆讲的是同一件事，且信息更新或更准确。summary 写合并后的完整表述。
-            - DELETE：旧记忆已被明确推翻（用户亲口否认或改口）。只有确凿时才用。
-            - NOOP：候选与旧记忆完全重复，没有新增信息。
-            拿不准一律用 ADD。宁可留下冗余，也不要删掉用户说过的话。
-
-            user_profile 规则：
-            - 它是常驻小抄，不是记忆流水。包含：称呼与身份、偏好与雷点、阅读口味、关系进展${
-            if (includeSharedBooks) "、一起读过的书（书名 + 一句话）" else ""
-        }。
-            - 整段重写，不超过 800 字，不用 Markdown 标题。
-            - 只记录用户本人的真实信息；角色扮演设定、面具身份一律不写。
-            - 若这批对话没有带来画像层面的变化，把 user_profile 设为 null。
-        """.trimIndent()
     }
 }

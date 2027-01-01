@@ -46,7 +46,7 @@ class VoiceDesignAssistantTest {
             }
         }
         val actions = Actions()
-        val events = VoiceDesignAssistant(loop, personas).run(listOf(ChatMessage(ChatRole.USER, "给苏晚设计声音")), actions).toList()
+        val events = VoiceDesignAssistant(loop, personas, com.mozhi.reader.ai.prompt.SystemPromptResolver.DEFAULT).run(listOf(ChatMessage(ChatRole.USER, "给苏晚设计声音")), actions).toList()
         assertEquals(1, actions.generated)
         assertEquals("苏晚", actions.request.name)
         assertEquals(4, events.filterIsInstance<AgentEvent.ToolRun>().size)
@@ -56,7 +56,7 @@ class VoiceDesignAssistantTest {
 
     @Test fun noLibraryWriteToolExistsAndGenerationIsLimitedPerUserTurn() = runTest {
         val actions = Actions()
-        val tools = VoiceDesignAssistant(mockk(), personas).tools(actions)
+        val tools = VoiceDesignAssistant(mockk(), personas, com.mozhi.reader.ai.prompt.SystemPromptResolver.DEFAULT).tools(actions)
         assertFalse(tools.any { "save" in it.spec.name || "delete" in it.spec.name })
         val generate = tools.single { it.spec.name == "generate_voice_preview" }
         generate.execute(JsonObject(emptyMap()))

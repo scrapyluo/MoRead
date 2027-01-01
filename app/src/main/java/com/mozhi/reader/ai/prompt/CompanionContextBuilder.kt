@@ -67,7 +67,8 @@ class CompanionContextBuilder @Inject constructor(
     private val clientFactory: dagger.Lazy<AiClientFactory>,
     private val vectorStore: dagger.Lazy<BoxStore>,
     private val userMaskStore: UserMaskStore,
-    private val settingsRepository: ReaderSettingsRepository
+    private val settingsRepository: ReaderSettingsRepository,
+    private val prompts: SystemPromptResolver
 ) {
     /**
      * @param scene 调用方备好的场景原文（选段及其邻域，或章节开头），可空
@@ -134,13 +135,14 @@ class CompanionContextBuilder @Inject constructor(
             quoteCitations = citationSettings.quoteCitations,
             // 关键词触发的世界书条目拿「场景原文 + 用户最新输入」当命中材料。
             loreTrigger = listOfNotNull(scene, memoryQuery).joinToString("\n"),
-            budgetChars = budgetChars
+            budgetChars = budgetChars,
+            prompts = prompts.snapshot(COMPANION_PROMPT_IDS)
         )
     }
 
     /** 工具轮规划器的系统提示词（不含人设/回答/引用规则）。 */
     suspend fun buildToolPlannerPrompt(bookId: Long?, readingScope: ReadingScope): String =
-        toolPlannerPrompt(progressFor(bookId), readingScope)
+        toolPlannerPrompt(progressFor(bookId), readingScope, prompts.snapshot(listOf("companion.toolPlanner", "companion.progress", "companion.coverage.partial", "companion.coverage.whole")))
 
     private suspend fun progressFor(bookId: Long?): BookProgress? = bookId?.let { id ->
         libraryRepository.getBook(id)?.let { book ->
@@ -198,7 +200,25 @@ class CompanionContextBuilder @Inject constructor(
         const val SCENE_MAX_CHARS = 2_000
         const val MEMORY_TOP_K = 5
 
-        private const val SEPARATOR = "\n\n"
+        private const val MIN_SCENE_CHARS = 200
+
+        internal val COMPANION_PROMPT_IDS = listOf(
+            "companion.system",
+            "companion.persona.default",
+            "companion.persona.roleplay",
+            "companion.persona.assistant",
+            "companion.userProfile",
+            "companion.userMask",
+            "companion.progress",
+            "companion.spoiler",
+            "companion.coverage.partial",
+            "companion.coverage.whole",
+            "companion.conversationShape",
+            "companion.memory",
+            "companion.annotations",
+            "companion.scene",
+            "companion.toolPlanner"
+        )
 
         /** 纯组装，便于单测。[loreTrigger] 是关键词触发条目的命中材料。 */
         fun assemble(
@@ -213,59 +233,50 @@ class CompanionContextBuilder @Inject constructor(
             conversationShape: ConversationShape = ConversationShape(),
             loreTrigger: String = "",
             budgetChars: Int = DEFAULT_BUDGET_CHARS,
-            quoteCitations: Boolean = true
+            quoteCitations: Boolean = true,
+            prompts: PromptTemplates = PromptTemplates.DEFAULT
         ): String {
-            val genUiBlock = com.mozhi.reader.ai.genui.GenUiPrompt.section(conversationShape.genUi)
-            val fixedBlocks = listOfNotNull(
-                personaBlock(persona, loreTrigger),
+            val genUiBlock = com.mozhi.reader.ai.genui.GenUiPrompt.section(conversationShape.genUi).orEmpty()
+            val fixedValues = mapOf<String, Any?>(
+                "personaBlock" to personaBlock(persona, loreTrigger, prompts),
                 // 画像与人设同级：它是「你认识的这个人是谁」，裁掉它角色立刻变得陌生。
-                userProfileBlock(userProfile),
-                userMaskBlock(userMask),
-                progressBlock(progress),
-                spoilerBlock(progress, readingScope),
-                coverageBlock(progress, readingScope),
+                "userProfileBlock" to userProfileBlock(userProfile, prompts).orEmpty(),
+                "userMaskBlock" to userMaskBlock(userMask, prompts).orEmpty(),
+                "progressBlock" to progressBlock(progress, prompts).orEmpty(),
+                "spoilerBlock" to spoilerBlock(progress, readingScope, prompts).orEmpty(),
+                "coverageBlock" to coverageBlock(progress, readingScope, prompts).orEmpty(),
                 // 形态说明和人设同属「怎么说话」，永不参与预算裁剪——
                 // 裁掉它模型就会写回长段落，用户看到的是开关时灵时不灵。
-                conversationShapeBlock(conversationShape, progress),
+                "conversationShapeBlock" to conversationShapeBlock(conversationShape, progress, prompts).orEmpty(),
                 // 互动回答的规格同样不裁；预算按它的长度放宽，不挤掉记忆与场景原文。
-                genUiBlock
+                "genUiBlock" to genUiBlock,
+                "hasProgress" to (progress != null),
+                "quoteCitations" to quoteCitations
             )
-            val budgetChars = budgetChars + (genUiBlock?.length ?: 0)
-            val closing = buildString {
-                append("回答使用简体中文。")
-                if (progress != null) {
-                    if (quoteCitations) {
-                        append("\n如需逐字引用书中原文，只能使用格式")
-                        append("〔原文 第N章〕「逐字引文」；")
-                        append("仅可标记从当前场景或书籍工具结果中逐字复制、确认存在的内容，")
-                        append("转述、概括、角色对白示例和普通强调不得使用此标记。")
-                    } else {
-                        // 历史消息里可能还有旧标记，明确禁一下，避免模型照抄格式白花输出 token。
-                        append("\n只输出正文，不要附加原文引用标记。")
-                    }
-                    append("\n查人物、场景、错名或同义改述用 search_book；已知原文、数字串的定位与字面计数用 grep_book。")
-                    append("只有 grep_book 的 complete/exact 才能报告确切次数；partial 只是下界，字面次数不等于事件数量。")
-                    append("检索候选是待核验的证据，不表示问题前提已被证实；无候选或零字面命中也不能证明事件不存在。")
-                    append("\n互不依赖的多个查询（例如同时查两个人物，或检索与读目录）请在同一轮里一起发起工具调用，它们会并行执行；需要前一步结果才能决定的查询再分轮。")
-                    append("\n判断可检索范围不必先调用 get_reading_progress；仅当用户询问阅读统计、书籍信息或已有笔记/划线/梗概时才调用它。")
-                }
-            }
-            var memoryBlock = memoryBlock(memories)
-            var annotationBlock = annotationBlock(annotations)
-            var sceneBlock = sceneBlock(scene, SCENE_MAX_CHARS)
+            val budgetChars = budgetChars + genUiBlock.length
+            var memoryBlock = memoryBlock(memories, prompts)
+            var annotationBlock = annotationBlock(annotations, prompts)
+            var sceneBlock = sceneBlock(scene, SCENE_MAX_CHARS, prompts)
 
-            fun render(): String =
-                (fixedBlocks + listOfNotNull(memoryBlock, annotationBlock, sceneBlock) + closing)
-                    .joinToString(SEPARATOR)
+            fun render(): String = prompts.render(
+                "companion.system",
+                fixedValues + mapOf(
+                    "memoryBlock" to memoryBlock.orEmpty(),
+                    "annotationBlock" to annotationBlock.orEmpty(),
+                    "sceneBlock" to sceneBlock.orEmpty()
+                )
+            )
 
             if (render().length > budgetChars) memoryBlock = null
             if (render().length > budgetChars) annotationBlock = null
             if (render().length > budgetChars && sceneBlock != null) {
-                val roomForScene = budgetChars -
-                    (fixedBlocks + closing).sumOf { it.length + SEPARATOR.length } -
-                    SCENE_HEADER.length
+                val baseLength = prompts.render(
+                    "companion.system",
+                    fixedValues + mapOf("memoryBlock" to "", "annotationBlock" to "", "sceneBlock" to "")
+                ).length
+                val roomForScene = budgetChars - baseLength - sceneHeaderLength(prompts)
                 sceneBlock = if (roomForScene > MIN_SCENE_CHARS) {
-                    sceneBlock(scene, roomForScene)
+                    sceneBlock(scene, roomForScene, prompts)
                 } else {
                     null
                 }
@@ -277,108 +288,108 @@ class CompanionContextBuilder @Inject constructor(
          * 工具轮规划器提示词：只含规划指令、书籍进度与可检索范围，不含人设、记忆、
          * 回答规则与引用规则，让便宜的工具模型只决定调用哪些工具，而不是写面向用户的回答。
          */
-        fun toolPlannerPrompt(progress: BookProgress?, readingScope: ReadingScope): String = buildString {
-            append("你是伴读检索规划器。你只负责决定调用哪些工具来收集回答用户问题所需的资料，不负责回答用户问题。")
-            append("禁止输出面向用户的回答、解释、总结或任何非工具调用文字；如果不需要工具或现有信息已足够，调用 no_tools_needed 工具结束（若无法调用工具则只回复「无需工具」）。")
-            append("不要重复已经成功且结果未变的调用；不要调用与问题无关的写笔记/批注/生图/语音工具。")
-            progressBlock(progress)?.let { append("\n\n").append(it) }
-            coverageBlock(progress, readingScope)?.let { append("\n\n").append(it) }
-        }
+        fun toolPlannerPrompt(
+            progress: BookProgress?,
+            readingScope: ReadingScope,
+            prompts: PromptTemplates = PromptTemplates.DEFAULT
+        ): String = prompts.render(
+            "companion.toolPlanner",
+            mapOf(
+                "progressBlock" to progressBlock(progress, prompts).orEmpty(),
+                "coverageBlock" to coverageBlock(progress, readingScope, prompts).orEmpty()
+            )
+        )
 
         /**
          * 角色身份块：人设、说话风格、示例对话与命中的设定集。聊天、随读段评与其他要「以这个
          * 角色的口吻开口」的路径都从这里取，保证同一个角色在不同入口说话是同一个人。
          */
-        internal fun personaBlock(persona: PersonaEntity?, loreTrigger: String): String {
-            if (persona == null) {
-                return "你是「墨知」阅读器的伴读助手，陪伴用户阅读并帮助他理解已读内容。"
-            }
-            return buildString {
-                if (persona.isRoleplay) {
-                    append("你是「").append(persona.name).append("」。").append(persona.personality)
-                    if (persona.speakingStyle.isNotBlank()) {
-                        append("\n说话风格：").append(persona.speakingStyle)
-                    }
-                    append("\n始终以这个身份说话，不要跳出人设谈论系统、模型或提示词。")
-                } else {
-                    append("你是「").append(persona.name).append("」，墨知阅读器的伴读助手。")
-                    append(persona.personality)
-                    if (persona.speakingStyle.isNotBlank()) {
-                        append("\n回应风格：").append(persona.speakingStyle)
-                    }
-                    append("\n不代入虚构人格，聚焦帮助用户理解与整理已读内容。")
-                }
-                val dialogs = persona.exampleDialogs()
-                if (dialogs.isNotEmpty()) {
-                    append("\n【示例对话】")
-                    dialogs.forEach { dialog ->
-                        append("\n用户：").append(dialog.user)
-                        append("\n").append(persona.name).append("：").append(dialog.assistant)
-                    }
-                }
-                // 世界书：总开关 → 条目开关 → 注入方式（常驻直接进；触发式要命中材料）。
-                val lore = if (persona.worldBookEnabled) {
-                    persona.worldBook().filter { entry ->
-                        entry.enabled && entry.content.isNotBlank() && (
-                            entry.constant || entry.keys.any { key ->
-                                key.isNotBlank() && loreTrigger.contains(key, ignoreCase = true)
-                            }
-                            )
-                    }
-                } else {
-                    emptyList()
-                }
-                if (lore.isNotEmpty()) {
-                    append("\n【设定集】")
-                    lore.forEach { entry ->
-                        append("\n- ")
-                        if (entry.name.isNotBlank()) append(entry.name).append("：")
-                        append(entry.content)
-                    }
+        internal fun personaBlock(
+            persona: PersonaEntity?,
+            loreTrigger: String,
+            prompts: PromptTemplates = PromptTemplates.DEFAULT
+        ): String {
+            if (persona == null) return prompts.render("companion.persona.default")
+            val dialogs = persona.exampleDialogs()
+            val exampleDialogsBlock = if (dialogs.isEmpty()) "" else buildString {
+                append("\n【示例对话】")
+                dialogs.forEach { dialog ->
+                    append("\n用户：").append(dialog.user)
+                    append("\n").append(persona.name).append("：").append(dialog.assistant)
                 }
             }
+            // 世界书：总开关 → 条目开关 → 注入方式（常驻直接进；触发式要命中材料）。
+            val lore = if (persona.worldBookEnabled) {
+                persona.worldBook().filter { entry ->
+                    entry.enabled && entry.content.isNotBlank() && (
+                        entry.constant || entry.keys.any { key ->
+                            key.isNotBlank() && loreTrigger.contains(key, ignoreCase = true)
+                        }
+                        )
+                }
+            } else {
+                emptyList()
+            }
+            val worldBookBlock = if (lore.isEmpty()) "" else buildString {
+                append("\n【设定集】")
+                lore.forEach { entry ->
+                    append("\n- ")
+                    if (entry.name.isNotBlank()) append(entry.name).append("：")
+                    append(entry.content)
+                }
+            }
+            val id = if (persona.isRoleplay) "companion.persona.roleplay" else "companion.persona.assistant"
+            return prompts.render(
+                id,
+                mapOf(
+                    "name" to persona.name,
+                    "personality" to persona.personality,
+                    "speakingStyle" to persona.speakingStyle,
+                    "exampleDialogsBlock" to exampleDialogsBlock,
+                    "worldBookBlock" to worldBookBlock
+                )
+            )
         }
 
-        private fun userProfileBlock(userProfile: String): String? = userProfile
+        private fun userProfileBlock(userProfile: String, prompts: PromptTemplates): String? = userProfile
             .trim()
             .takeIf(String::isNotEmpty)
-            ?.let { "【关于用户】你在过往交流中积累的了解：\n" + it }
+            ?.let { prompts.render("companion.userProfile", mapOf("profile" to it)) }
 
-        private fun userMaskBlock(mask: UserMask?): String? = mask?.let {
-            buildString {
-                append("【用户面具】本次对话中，用户以「")
-                    .append(it.name)
-                    .append("」的身份参与。")
-                if (it.description.isNotBlank()) {
-                    append("\n用户人设：").append(it.description)
-                }
-                append("\n这是用户的身份设定，不是你的角色设定；称呼、理解和回应用户时应尊重它，")
-                append("但不要替用户擅自决定言行，也不要主动复述这段系统说明。")
-            }
+        private fun userMaskBlock(mask: UserMask?, prompts: PromptTemplates): String? = mask?.let {
+            prompts.render(
+                "companion.userMask",
+                mapOf("name" to it.name, "description" to it.description)
+            )
         }
 
-        private fun progressBlock(progress: BookProgress?): String? = progress?.let {
-            buildString {
-                append("用户正在阅读《").append(it.title).append("》")
-                if (it.author.isNotBlank()) append("（作者 ").append(it.author).append("）")
-                append("，全书共 ").append(it.totalChapters).append(" 章，")
-                append("当前读到第 ").append(it.currentChapterIndex + 1).append(" 章")
-                it.currentChapterTitle?.takeIf(String::isNotBlank)?.let { title ->
-                    append("「").append(title).append("」")
-                }
-                it.currentChapterProgressPercent?.let { percent -> append("，本章已读 ").append(percent).append('%') }
-                append("。")
-                it.previousChapterTitle?.takeIf(String::isNotBlank)?.let { title ->
-                    append("上一章是「").append(title).append("」。")
-                }
-            }
+        private fun progressBlock(progress: BookProgress?, prompts: PromptTemplates): String? = progress?.let {
+            prompts.render(
+                "companion.progress",
+                mapOf(
+                    "title" to it.title,
+                    "author" to it.author,
+                    "totalChapters" to it.totalChapters,
+                    "currentChapterNumber" to it.currentChapterIndex + 1,
+                    "currentChapterTitle" to it.currentChapterTitle.orEmpty(),
+                    "currentChapterPercent" to it.currentChapterProgressPercent,
+                    "previousChapterTitle" to it.previousChapterTitle.orEmpty()
+                )
+            )
         }
 
         private fun spoilerBlock(
             progress: BookProgress?,
-            readingScope: ReadingScope
+            readingScope: ReadingScope,
+            prompts: PromptTemplates
         ): String? = progress?.takeUnless { readingScope.isWholeBook }?.let {
-            "【防剧透铁律】仅讨论用户已读水位内的内容（最远第 ${readingScope.maxChapterIndex + 1} 章，章内字符 ${readingScope.maxCharOffset}），不得透露或暗示后续情节。"
+            prompts.render(
+                "companion.spoiler",
+                mapOf(
+                    "maxChapterNumber" to readingScope.maxChapterIndex + 1,
+                    "maxCharOffset" to readingScope.maxCharOffset
+                )
+            )
         }
 
         /**
@@ -387,21 +398,20 @@ class CompanionContextBuilder @Inject constructor(
          */
         private fun coverageBlock(
             progress: BookProgress?,
-            readingScope: ReadingScope
+            readingScope: ReadingScope,
+            prompts: PromptTemplates
         ): String? {
             if (progress == null || progress.totalChapters <= 0) return null
             return if (readingScope.isWholeBook) {
-                "【可检索范围】防剧透已关闭，全书第 1–${progress.totalChapters} 章均可检索与读取；" +
-                    "search_book/grep_book/count_mentions 省略 from_chapter/to_chapter 即覆盖全书，无需先调用 get_reading_progress；" +
-                    "read_book_section 需明确 from_chapter。"
+                prompts.render("companion.coverage.whole", mapOf("totalChapters" to progress.totalChapters))
             } else {
                 val last = readingScope.clampLastChapter(progress.totalChapters) + 1
                 val limit = readingScope.maxCharOffset
                 val charNote = if (limit == Int.MAX_VALUE) "" else "（第 $last 章仅前 $limit 字符，超出会被强制截断）"
-                "【可检索范围】工具可检索/读取第 1–$last 章$charNote；" +
-                    "search_book/grep_book/count_mentions 省略 from_chapter/to_chapter 即覆盖全部可检索范围，" +
-                    "无需先调用 get_reading_progress 确认，也不必显式填写默认值；只有确实要限定某几章时才传；" +
-                    "read_book_section 仍需明确 from_chapter。"
+                prompts.render(
+                    "companion.coverage.partial",
+                    mapOf("lastChapter" to last, "charNote" to charNote)
+                )
             }
         }
 
@@ -411,54 +421,43 @@ class CompanionContextBuilder @Inject constructor(
          */
         private fun conversationShapeBlock(
             shape: ConversationShape,
-            progress: BookProgress?
+            progress: BookProgress?,
+            prompts: PromptTemplates
         ): String? {
             if (!shape.active) return null
-            return buildString {
-                append("【对话形态】你正在和用户共读")
-                append(progress?.title?.let { "《$it》" } ?: "这本书")
-                append("，像真人在聊天窗口里说话。")
-                if (shape.multiBubble) {
-                    append("\n- 你的输出会按行拆成独立气泡：一行 = 一个气泡，每行 1~3 句，不要写大段落。")
-                    append("\n- 需要整段呈现的内容（长篇分析、列表、表格、代码），用 [整段] 和 [/整段] 各占一行包起来，")
-                    append("其间的换行不会拆泡，你照常分行写就行。")
-                }
-                if (shape.voiceEnabled) {
-                    append("\n- 想用语音说的那一行，在行首加 [语音]，它会合成为语音消息。")
-                    append("整段回复最多两行这样标记，情绪浓、适合说出口的短句才用，分析和罗列一律用文字。")
-                }
-                if (shape.imageEnabled) {
-                    append("\n- 用户已开启自主生图：聊到有画面感的场景、人物或氛围时，可以主动调用 generate_image 配一张插图，无需等用户明确要求画图。")
-                    append("先依据当前场景或书籍工具确认原文，遵守本轮阅读范围；按对话需要决定，不必每轮生图，不要重复生成同一画面。")
-                    append("实际调用工具成功后再说图片已生成，不要只用文字假装发图。")
-                }
-            }
+            return prompts.render(
+                "companion.conversationShape",
+                mapOf(
+                    "bookTitle" to progress?.title.orEmpty(),
+                    "multiBubble" to shape.multiBubble,
+                    "voiceEnabled" to shape.voiceEnabled,
+                    "imageEnabled" to shape.imageEnabled
+                )
+            )
         }
 
-        private fun memoryBlock(memories: List<String>): String? =
+        private fun memoryBlock(memories: List<String>, prompts: PromptTemplates): String? =
             memories.takeIf { it.isNotEmpty() }?.let { list ->
-                "【长期记忆】你与用户过往交流中的相关记忆：\n" +
-                    list.joinToString("\n") { "- $it" }
+                prompts.render("companion.memory", mapOf("memories" to list.joinToString("\n") { "- $it" }))
             }
 
-
-        private fun annotationBlock(annotations: List<PromptAnnotation>): String? =
+        private fun annotationBlock(annotations: List<PromptAnnotation>, prompts: PromptTemplates): String? =
             annotations.takeIf { it.isNotEmpty() }?.let { rows ->
-                buildString {
-                    append("【用户划线】当前章最近的用户划线：")
-                    rows.forEach { row ->
-                        append("\n- 「").append(row.quote).append("」")
+                val body = rows.joinToString("\n") { row ->
+                    buildString {
+                        append("- 「").append(row.quote).append("」")
                         if (row.note.isNotBlank()) append("（想法：").append(row.note).append("）")
                     }
                 }
+                prompts.render("companion.annotations", mapOf("annotations" to body))
             }
 
-        private const val SCENE_HEADER = "【当前场景】用户所读位置附近的原文：\n"
-        private const val MIN_SCENE_CHARS = 200
+        private fun sceneHeaderLength(prompts: PromptTemplates): Int =
+            (prompts.render("companion.scene", mapOf("scene" to "x")).length - 1).coerceAtLeast(0)
 
-        private fun sceneBlock(scene: String?, maxChars: Int): String? =
+        private fun sceneBlock(scene: String?, maxChars: Int, prompts: PromptTemplates): String? =
             scene?.trim()?.takeIf(String::isNotEmpty)?.let { text ->
-                SCENE_HEADER + text.take(maxChars)
+                prompts.render("companion.scene", mapOf("scene" to text.take(maxChars)))
             }
     }
 }

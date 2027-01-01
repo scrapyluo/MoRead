@@ -8,6 +8,7 @@ import com.mozhi.reader.ai.chat.AiChatRepository
 import com.mozhi.reader.ai.client.AiClientException
 import com.mozhi.reader.ai.prompt.SelectionAiAction
 import com.mozhi.reader.ai.prompt.SelectionPrompts
+import com.mozhi.reader.ai.prompt.SystemPromptResolver
 import com.mozhi.reader.core.database.entity.MessageEntity
 import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.diag.trace.TracePurpose
@@ -47,7 +48,8 @@ data class ReaderAiUiState(
 class ReaderAiViewModel @Inject constructor(
     private val chatRepository: AiChatRepository,
     private val agentLoop: AgentLoop,
-    private val modelUsageRepository: com.mozhi.reader.core.usage.ModelUsageRepository
+    private val modelUsageRepository: com.mozhi.reader.core.usage.ModelUsageRepository,
+    private val promptResolver: SystemPromptResolver
 ) : ViewModel() {
 
     private val mutableState = MutableStateFlow(ReaderAiUiState())
@@ -70,15 +72,17 @@ class ReaderAiViewModel @Inject constructor(
         mutableState.value = ReaderAiUiState(request = request)
         viewModelScope.launch {
             try {
+                val prompts = promptResolver.snapshot(SelectionPrompts.PROMPT_IDS)
                 val conversationId = chatRepository.startConversation(
                     bookId = request.bookId,
                     title = "${request.action.label}：${request.selection.take(24)}",
                     type = CONVERSATION_TYPE,
-                    systemPrompt = SelectionPrompts.system(request.bookTitle, request.chapterTitle),
+                    systemPrompt = SelectionPrompts.system(request.bookTitle, request.chapterTitle, prompts),
                     firstUserMessage = SelectionPrompts.firstMessage(
                         action = request.action,
                         selection = request.selection,
-                        context = request.context
+                        context = request.context,
+                        prompts = prompts
                     ).takeIf { request.action != SelectionAiAction.ASK }
                 )
                 mutableState.value = mutableState.value.copy(conversationId = conversationId)
@@ -105,7 +109,8 @@ class ReaderAiViewModel @Inject constructor(
                 SelectionPrompts.firstMessage(
                     SelectionAiAction.ASK,
                     request.selection,
-                    request.context
+                    request.context,
+                    promptResolver.snapshot(SelectionPrompts.PROMPT_IDS)
                 ) + "\n\n【问题】\n$trimmed"
             } else {
                 trimmed
@@ -182,10 +187,19 @@ class ReaderAiViewModel @Inject constructor(
             streamBuffer.setLength(0)
             val ticker = launchStreamingTicker(::publishStreamingSnapshot)
             try {
-                val action = startedRequest?.action
+                val request = startedRequest
+                val action = request?.action
+                val systemPrompt = request?.let {
+                    SelectionPrompts.system(
+                        it.bookTitle,
+                        it.chapterTitle,
+                        promptResolver.snapshot(SelectionPrompts.PROMPT_IDS)
+                    )
+                }
                 agentLoop.run(
                     conversationId = conversationId,
                     tools = emptyList(),
+                    systemPrompt = systemPrompt,
                     modelRole = if (action == SelectionAiAction.TRANSLATE) ModelRole.TRANSLATION else ModelRole.CHEAP,
                     usagePurpose = when (action) {
                         SelectionAiAction.TRANSLATE -> TracePurpose.SELECTION_TRANSLATE

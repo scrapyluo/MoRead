@@ -46,7 +46,8 @@ class ProactiveAnnotationInterplaySchedulerTest {
             every { settings.companionAutonomySettings } returns autonomy
             coEvery { quota.reserve(any(), any(), any(), any()) } returns ProactiveAnnotationAllowance(true, 100)
             coEvery { quota.recordCreated(any(), any(), any(), any()) } just Runs
-            scheduler = ProactiveAnnotationScheduler(database, library, personas, settings, quota, service, scope)
+            scheduler = ProactiveAnnotationScheduler(database, library, personas, settings, quota, service,
+                com.mozhi.reader.ai.prompt.SystemPromptResolver.DEFAULT, scope)
             scheduler.setReaderBook(1)
         }
 

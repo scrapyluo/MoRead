@@ -7,6 +7,7 @@ import com.mozhi.reader.ai.chat.AiChatRepository
 import com.mozhi.reader.ai.chat.CompanionGenerationTracker
 import com.mozhi.reader.ai.persona.PersonaRepository
 import com.mozhi.reader.ai.prompt.LibraryCompanionPrompt
+import com.mozhi.reader.ai.prompt.SystemPromptResolver
 import com.mozhi.reader.core.database.entity.ConversationEntity
 import com.mozhi.reader.core.database.entity.MessageEntity
 import com.mozhi.reader.core.diag.trace.SessionTraceStore
@@ -57,6 +58,7 @@ class LibraryCompanionRunner @Inject constructor(
     private val tracker: CompanionGenerationTracker,
     private val settings: ReaderSettingsRepository,
     private val traceStore: SessionTraceStore,
+    private val prompts: SystemPromptResolver,
     @ApplicationScope private val applicationScope: CoroutineScope
 ) {
     private val mutable = MutableStateFlow<Map<Long, LibraryReplyState>>(emptyMap())
@@ -167,7 +169,15 @@ class LibraryCompanionRunner @Inject constructor(
                     ?: error("这条消息使用的面具已删除，请新建话题")
             }
             val quoteCitations = settings.companionCitations.first().quoteCitations
-            PreparedTurn(current, scopes, focus, LibraryCompanionPrompt.build(persona, mask, scopes, focus, quoteCitations = quoteCitations), mask?.id ?: 0L)
+            PreparedTurn(
+                current, scopes, focus,
+                LibraryCompanionPrompt.build(
+                    persona, mask, scopes, focus,
+                    quoteCitations = quoteCitations,
+                    prompts = prompts.snapshot(LibraryCompanionPrompt.PROMPT_IDS)
+                ),
+                mask?.id ?: 0L
+            )
         }
     }
 

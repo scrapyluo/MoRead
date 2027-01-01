@@ -10,6 +10,7 @@ import com.mozhi.reader.ai.client.ChatMessage
 import com.mozhi.reader.ai.client.ChatRole
 import com.mozhi.reader.ai.client.ResolvedChatClient
 import com.mozhi.reader.ai.client.ToolSpec
+import com.mozhi.reader.ai.prompt.SystemPromptResolver
 import com.mozhi.reader.core.retrieval.ReadingScope
 import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
@@ -78,7 +79,8 @@ internal data class CharacterResearchResult(
 class CharacterResearchAgent @Inject internal constructor(
     private val loop: AgentLoop,
     private val requests: KnowledgeJsonRequest,
-    private val readerTools: ReaderToolset
+    private val readerTools: ReaderToolset,
+    private val promptResolver: SystemPromptResolver
 ) {
     internal suspend fun run(request: CharacterResearchRequest, onProgress: (KnowledgeProgress) -> Unit): CharacterResearchResult {
         onProgress(KnowledgeProgress(KnowledgeProgress.Stage.ROSTER))
@@ -146,13 +148,15 @@ class CharacterResearchAgent @Inject internal constructor(
         if (candidates.isEmpty()) return emptyList<RosterEntry>() to null
         val clues = CharacterRoster.clues(request.chapters, candidates)
         val user = CharacterRoster.userMessage(clues)
-        val key = ChapterKnowledgeCodec.hash("roster|${request.modelKey}|${CharacterRoster.PROMPT_VERSION}|${request.progressBounded}|$user")
+        val promptSnapshot = promptResolver.snapshot(listOf("knowledge.character.roster"))
+        val promptRevision = promptResolver.revision(listOf("knowledge.character.roster"))
+        val key = ChapterKnowledgeCodec.hash("roster|${request.modelKey}|${CharacterRoster.PROMPT_VERSION}|$promptRevision|${request.progressBounded}|$user")
         request.cache.load(key)?.let { cached ->
             runCatching { AiJson.decodeFromString(ListSerializer(RosterEntry.serializer()), cached) }.getOrNull()
                 ?.takeIf { it.isNotEmpty() }?.let { return it to key }
         }
         return try {
-            val entries = requests.request(request.model, CharacterRoster.prompt(request.bookTitle, request.progressBounded), user,
+            val entries = requests.request(request.model, CharacterRoster.prompt(request.bookTitle, request.progressBounded, promptSnapshot), user,
                 request.validate) { raw -> CharacterRoster.parse(raw, candidates, counter::count) }
             request.cache.store(key, ROSTER_IDENTITY, AiJson.encodeToString(ListSerializer(RosterEntry.serializer()), entries))
             entries to key
@@ -170,8 +174,11 @@ class CharacterResearchAgent @Inject internal constructor(
         val related = cast.filter { it != entry.name && it !in entry.aliases }.take(RELATED_NAMES)
         val passages = CharacterPassages.collect(request.chapters, names, related)
         if (passages.isEmpty()) return null
+        val promptSnapshot = promptResolver.snapshot(listOf("knowledge.character.dossier"))
+        val promptRevision = promptResolver.revision(listOf("knowledge.character.dossier"))
         val key = ChapterKnowledgeCodec.hash(buildString {
             append("dossier|").append(request.modelKey).append('|').append(CharacterDossierCodec.PROMPT_VERSION)
+            append('|').append(promptRevision)
             append('|').append(request.progressBounded).append('|').append(names.joinToString(",")).append('|').append(related.joinToString(","))
             passages.forEach { append('|').append(it.chapterIndex).append(':').append(it.start).append(':').append(ChapterKnowledgeCodec.hash(it.text)) }
         })
@@ -180,7 +187,7 @@ class CharacterResearchAgent @Inject internal constructor(
             runCatching { AiJson.decodeFromString(ProfiledCharacter.serializer(), cached) }.getOrNull()
                 ?.takeIf { anchorsFit(it, request.chapters) }?.let { return ResearchedCharacter(entry, it, mentions) to key }
         }
-        val profiled = requests.request(request.model, CharacterDossierCodec.prompt(request.bookTitle, request.progressBounded),
+        val profiled = requests.request(request.model, CharacterDossierCodec.prompt(request.bookTitle, request.progressBounded, promptSnapshot),
             CharacterDossierCodec.userMessage(entry.name, entry.aliases, related, passages, request.chapterTitle), request.validate) { raw ->
             CharacterDossierCodec.parse(raw, entry.name, entry.aliases, passages)
         }
@@ -242,15 +249,14 @@ class CharacterResearchAgent @Inject internal constructor(
                 memoryScope = MemoryScope(longTermEnabled = false), buildMissingIndex = false).filter { it.spec.name in webTools })
         }
         if (tools.none { it.spec.name in webTools }) return emptyList()
-        val system = buildString {
-            append("你为《").append(request.bookTitle).append("》的人物档案补充少量书外资料。")
-            if (request.progressBounded) {
-                append("读者还没读完：只能查书名、作者、通行译名与人物称呼的写法，严禁查询、记录或透露读者尚未读到的任何剧情。")
-            } else {
-                append("可以查人物背景与通行译名。")
-            }
-            append("每条资料用 note_external 记录并附来源网址，最多 ").append(MAX_EXTERNAL_NOTES).append(" 条；查不到就直接结束，不要编造。")
-        }
+        val system = promptResolver.render(
+            "knowledge.character.externalNotes",
+            mapOf(
+                "bookTitle" to request.bookTitle,
+                "progressBounded" to request.progressBounded,
+                "maxExternalNotes" to MAX_EXTERNAL_NOTES
+            )
+        )
         val names = people.joinToString("、") { it.first.profile.name }
         try {
             loop.runDetachedWith(

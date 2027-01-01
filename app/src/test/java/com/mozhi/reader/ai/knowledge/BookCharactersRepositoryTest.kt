@@ -50,14 +50,15 @@ class BookCharactersRepositoryTest {
         val provider = AiProviderEntity(id = 1, name = "测试模型", baseUrl = "https://example.test", apiKeyAlias = "alias", type = AiProviderType.CHAT, createdAt = 1)
         coEvery { factory.forRole(ModelRole.CHEAP) } returns ResolvedChatClient(client, ChatOptions.Default, provider, "test-extractor")
         val loop = AgentLoop(chatDao, dagger.Lazy { error("Use resolved model") }, dagger.Lazy { error("No attachments") }, dagger.Lazy { error("No summaries") }, com.mozhi.reader.ai.agent.AgentToolExecutor { })
-        val knowledgeAgent = ChapterKnowledgeAgent(loop, KnowledgeRequestLimiter())
+        val knowledgeAgent = ChapterKnowledgeAgent(loop, KnowledgeRequestLimiter(), com.mozhi.reader.ai.prompt.SystemPromptResolver.DEFAULT)
         val readerTools = mockk<com.mozhi.reader.ai.agent.ReaderToolset>()
         every { readerTools.forBook(any(), any(), any(), any(), any(), any(), any()) } returns emptyList()
         val webSettings = mockk<com.mozhi.reader.ai.search.WebSearchSettingsStore>()
         coEvery { webSettings.current() } returns com.mozhi.reader.ai.search.WebSearchSettings(enabled = false)
         repository = BookCharactersRepository(library, database, factory, knowledgeAgent,
-            dagger.Lazy { CharacterResearchAgent(loop, KnowledgeJsonRequest(KnowledgeRequestLimiter()), readerTools) }, webSettings,
-            dagger.Lazy { CharacterBiographer(KnowledgeJsonRequest(KnowledgeRequestLimiter())) })
+            dagger.Lazy { CharacterResearchAgent(loop, KnowledgeJsonRequest(KnowledgeRequestLimiter()), readerTools, com.mozhi.reader.ai.prompt.SystemPromptResolver.DEFAULT) }, webSettings,
+            dagger.Lazy { CharacterBiographer(KnowledgeJsonRequest(KnowledgeRequestLimiter()), com.mozhi.reader.ai.prompt.SystemPromptResolver.DEFAULT) },
+            com.mozhi.reader.ai.prompt.SystemPromptResolver.DEFAULT)
     }
 
     @After fun close() { database.close() }

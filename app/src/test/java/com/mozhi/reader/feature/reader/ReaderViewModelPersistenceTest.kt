@@ -312,7 +312,7 @@ class ReaderViewModelPersistenceTest {
             val speaker = mockk<SystemTtsSpeaker> {
                 every { isSpeaking } returns MutableStateFlow(false)
             }
-            val mediaViewModel = ReaderSelectionMediaViewModel(media, mockk(), speaker, mockk())
+            val mediaViewModel = ReaderSelectionMediaViewModel(media, mockk(), speaker, mockk(), com.mozhi.reader.ai.prompt.SystemPromptResolver.DEFAULT)
             try {
                 mediaViewModel.generateImage(
                     bookId = 1, bookTitle = "", chapterTitle = "", chapterIndex = 0,
@@ -481,7 +481,7 @@ class ReaderViewModelPersistenceTest {
                         translationCalls++
                         ResolvedChatClient(translationClient, ChatOptions(), mockk(), "translation")
                     }
-                }, mockk()
+                }, mockk(), com.mozhi.reader.ai.prompt.SystemPromptResolver.DEFAULT
             )
             viewModel.contentController.updateEnvironment(
                 TypesetSpec(100f, 200f, 25f, 34f, 9f, 9f, 10f, 25f),

@@ -22,6 +22,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -74,10 +75,24 @@ class BookCharactersRepository @Inject constructor(
     private val agent: ChapterKnowledgeAgent,
     private val research: dagger.Lazy<CharacterResearchAgent>,
     private val webSearchSettings: com.mozhi.reader.ai.search.WebSearchSettingsStore,
-    private val biographer: dagger.Lazy<CharacterBiographer>
+    private val biographer: dagger.Lazy<CharacterBiographer>,
+    private val promptResolver: com.mozhi.reader.ai.prompt.SystemPromptResolver
 ) {
     private val dao get() = database.bookCharacterDao()
     private val generating = ConcurrentHashMap.newKeySet<Long>()
+
+    private val promptIds = listOf(
+        "knowledge.chapter.characters",
+        "knowledge.character.roster",
+        "knowledge.character.dossier",
+        "knowledge.character.biography"
+    )
+
+    private suspend fun promptVersion(): Int {
+        val overrides = promptResolver.overrides.first()
+        if (promptIds.none { it in overrides }) return BookCharactersCodec.PROMPT_VERSION
+        return (promptResolver.revision(promptIds).take(8).toLong(16).toInt() and 0x7fffffff).coerceAtLeast(1)
+    }
 
     fun observe(bookId: Long): Flow<BookCharactersSnapshot> =
         combine(library.observeBook(bookId), dao.observeGuide(bookId), dao.observeCheckpoint(bookId), dao.observeDossierCount(bookId)) { _, guide, checkpoint, dossiers ->
@@ -85,8 +100,9 @@ class BookCharactersRepository @Inject constructor(
         }.mapLatest { (guide, checkpoint, dossiers) -> withContext(Dispatchers.IO) { BookContentMutation.withBook(bookId) {
             val book = library.getBook(bookId)?.takeIf { it.removedAt == 0L } ?: return@withBook BookCharactersSnapshot()
             val revision = if (guide != null || checkpoint != null || dossiers > 0) library.bookTextRevision(book.id) else ""
-            val visible = BookCharactersCodec.visible(guide, revision)
-            val resumable = checkpoint?.takeIf { it.generationId != guide?.generationId && it.sourceRevision == revision && it.promptVersion == BookCharactersCodec.PROMPT_VERSION }
+            val version = promptVersion()
+            val visible = BookCharactersCodec.visible(guide, revision, version)
+            val resumable = checkpoint?.takeIf { it.generationId != guide?.generationId && it.sourceRevision == revision && it.promptVersion == version }
             val pending = if (dossiers > 0) dao.countPendingDossiers(bookId, revision, guide?.createdAt ?: 0L) else 0
             BookCharactersSnapshot(visible, guide != null && (guide.sourceRevision != revision || visible == null), resumable?.completedParts ?: 0, pending)
         } } }
@@ -115,8 +131,9 @@ class BookCharactersRepository @Inject constructor(
             val revision = library.bookTextRevision(bookId)
             val key = ChapterKnowledgeCodec.hash("${model.provider.id}|${model.provider.baseUrl}|${model.modelName}|${model.options}")
             val published = dao.getGuide(bookId)
+            val version = promptVersion()
             val checkpoint = dao.getCheckpoint(bookId)?.takeIf { it.generationId != published?.generationId &&
-                it.sourceRevision == revision && it.modelKey == key && it.promptVersion == BookCharactersCodec.PROMPT_VERSION }
+                it.sourceRevision == revision && it.modelKey == key && it.promptVersion == version }
             BookCharactersPlan(bookId, book.title, revision, chapters, model, checkpoint?.generationId.takeUnless { quick },
                 if (quick) 0 else checkpoint?.completedParts ?: 0, progressBounded, scope, quick, webModel)
         }
@@ -171,9 +188,10 @@ class BookCharactersRepository @Inject constructor(
             val generationId = UUID.randomUUID().toString()
             return withContext(Dispatchers.IO) { BookContentMutation.withBook(plan.bookId) {
                 validateLocked(plan)
-                val previous = BookCharactersCodec.visible(dao.getGuide(plan.bookId), plan.revision)?.guide
+                val version = promptVersion()
+                val previous = BookCharactersCodec.visible(dao.getGuide(plan.bookId), plan.revision, version)?.guide
                 val published = BookCharacterGuideEntity(plan.bookId, generationId, plan.revision, plan.modelKey,
-                    listOfNotNull(plan.modelLabel, plan.webModelLabel).distinct().joinToString(" + "), BookCharactersCodec.PROMPT_VERSION,
+                    listOfNotNull(plan.modelLabel, plan.webModelLabel).distinct().joinToString(" + "), version,
                     AiJson.encodeToString(BookCharactersCodec.mergeManual(guide, previous)), System.currentTimeMillis())
                 database.withTransaction {
                     dao.saveGuide(published)
@@ -200,6 +218,7 @@ class BookCharactersRepository @Inject constructor(
                 }
             } }
             val accumulator = BookCharactersCodec.Accumulator()
+            val version = promptVersion()
             for ((chapterNumber, chapter) in plan.chapters.withIndex()) {
                 currentCoroutineContext().ensureActive()
                 val source = withContext(Dispatchers.IO) { BookContentMutation.withBook(plan.bookId) {
@@ -216,14 +235,14 @@ class BookCharactersRepository @Inject constructor(
                     // 「更新到当前进度」只为新读的章节付费。
                     val reused = cached[part.start]?.takeIf { row ->
                         row.sourceRevision == plan.revision && row.modelKey == plan.modelKey &&
-                            row.promptVersion == BookCharactersCodec.PROMPT_VERSION && row.end == part.start + part.text.length && row.sourceHash == hash
+                            row.promptVersion == version && row.end == part.start + part.text.length && row.sourceHash == hash
                     }?.let { row -> cachedCharacters(row.contentJson, part) }
                     val people = reused ?: agent.extractCharacters(plan.model, plan.bookTitle, chapter.title, part) { validate(plan) }
                     withContext(Dispatchers.IO) { BookContentMutation.withBook(plan.bookId) {
                         validateLocked(plan)
                         if (reused == null) dao.savePart(BookCharacterPartEntity(plan.bookId, chapter.chapterIndex, part.start,
                             part.start + part.text.length, generationId, plan.revision, hash, plan.modelKey,
-                            BookCharactersCodec.PROMPT_VERSION, AiJson.encodeToString(people), System.currentTimeMillis()))
+                            version, AiJson.encodeToString(people), System.currentTimeMillis()))
                     } }
                     accumulator.add(chapter.chapterIndex, people)
                 }
@@ -233,10 +252,10 @@ class BookCharactersRepository @Inject constructor(
             val (guide, _) = biographer.get().enrich(accumulator.guide(plan.chapterCount, plan.sourceCharacters, plan.progressBounded),
                 plan.bookTitle, plan.progressBounded, plan.model, plan.modelKey, dossierCache(plan, BIO_IDENTITY_PREFIX), { validate(plan) }, onWriting)
             val entry = BookCharacterGuideEntity(plan.bookId, generationId, plan.revision, plan.modelKey, plan.modelLabel,
-                BookCharactersCodec.PROMPT_VERSION, AiJson.encodeToString(guide), System.currentTimeMillis())
+                version, AiJson.encodeToString(guide), System.currentTimeMillis())
             return withContext(Dispatchers.IO) { BookContentMutation.withBook(plan.bookId) {
                 validateLocked(plan)
-                val previous = BookCharactersCodec.visible(dao.getGuide(plan.bookId), plan.revision)?.guide
+                val previous = BookCharactersCodec.visible(dao.getGuide(plan.bookId), plan.revision, version)?.guide
                 val published = entry.copy(contentJson = AiJson.encodeToString(BookCharactersCodec.mergeManual(guide, previous)))
                 // 已核对的分段留着当缓存；清空是破坏性动作，只由调用方（删除资料）显式做一次。
                 database.withTransaction {
@@ -282,13 +301,14 @@ class BookCharactersRepository @Inject constructor(
         BookContentMutation.withBook(bookId) {
             library.getBook(bookId)?.takeIf { it.removedAt == 0L } ?: error("书籍已移除")
             val revision = library.bookTextRevision(bookId)
+            val version = promptVersion()
             val previous = dao.getGuide(bookId)
-            val guide = BookCharactersCodec.visible(previous, revision)?.guide ?: BookCharacterGuide(emptyList(), 0, 0, true)
+            val guide = BookCharactersCodec.visible(previous, revision, version)?.guide ?: BookCharacterGuide(emptyList(), 0, 0, true)
             val edited = BookCharactersCodec.edit(guide, originalIdentity, name, description)
-            val entry = previous?.copy(sourceRevision = revision, promptVersion = BookCharactersCodec.PROMPT_VERSION,
+            val entry = previous?.copy(sourceRevision = revision, promptVersion = version,
                 contentJson = AiJson.encodeToString(edited), createdAt = System.currentTimeMillis())
                 ?: BookCharacterGuideEntity(bookId, UUID.randomUUID().toString(), revision, "manual", "手动整理",
-                    BookCharactersCodec.PROMPT_VERSION, AiJson.encodeToString(edited), System.currentTimeMillis())
+                    version, AiJson.encodeToString(edited), System.currentTimeMillis())
             dao.saveGuide(entry)
         }
     }

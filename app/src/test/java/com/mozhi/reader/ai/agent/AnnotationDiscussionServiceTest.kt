@@ -49,7 +49,8 @@ class AnnotationDiscussionServiceTest {
         every { toolset.forBook(bookId = 1, personaId = 7, enabledTools = capture(names),
             readingScope = capture(scope), memoryScope = capture(memory)) } returns emptyList()
         every { loop.runDetached(capture(history), any(), maxRounds = 5) } returns flowOf(AgentEvent.Text("他还记得那份承诺。"))
-        return AnnotationDiscussionService(loop, toolset, library, annotations, personas, settings, masks)
+        return AnnotationDiscussionService(loop, toolset, library, annotations, personas, settings, masks,
+            com.mozhi.reader.ai.prompt.SystemPromptResolver.DEFAULT)
     }
 
     @Test fun plainQuestionGetsRetrievalToolsAndUsesActualReadBoundary() = runTest {

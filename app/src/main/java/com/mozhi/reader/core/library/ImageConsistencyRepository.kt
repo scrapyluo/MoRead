@@ -42,6 +42,7 @@ class ImageConsistencyRepository @Inject constructor(
     private val characters: BookCharactersRepository,
     private val settings: ReaderSettingsRepository,
     private val clients: AiClientFactory,
+    private val promptResolver: com.mozhi.reader.ai.prompt.SystemPromptResolver,
     @ApplicationContext private val context: Context
 ) {
     val dao get() = database.imageConsistencyDao()
@@ -118,7 +119,7 @@ class ImageConsistencyRepository @Inject constructor(
             try {
                 val model = clients.forRole(role)
                 val result = model.client.chat(listOf(ChatMessage(ChatRole.SYSTEM,
-                    "Translate this fixed $subject description into concise comma-separated English tags. Do not add or omit details. Output tags only."),
+                    promptResolver.render("image.consistency.translateLook", mapOf("subject" to subject))),
                     ChatMessage(ChatRole.USER, look.natural)), model.options.copy(reasoning = null))
                 val tags = ImagePromptComposer.normalizeDanbooruTags(result)
                 require(tags.isNotBlank() && tags.none { it in '\u3400'..'\u9FFF' })
@@ -146,8 +147,7 @@ class ImageConsistencyRepository @Inject constructor(
         require(passages.isNotEmpty()) { "已读内容中没有找到这个人物的原文，请手动填写外貌" }
         val model = try { clients.forRole(ModelRole.CHEAP) } catch (_: Exception) { clients.forRole(ModelRole.CHAT) }
         val response = model.client.chat(listOf(ChatMessage(ChatRole.SYSTEM,
-            "Extract ONLY explicit physical appearance of the named character. Return JSON {natural: concise description, tags: English comma-separated appearance tags, attributes:[{label,value,chapterIndex,quote}]}. " +
-                "Each quote must be an exact verbatim substring of its supplied chapter. Do not infer ethnicity, age, clothing or colors. Omit unknown facts. Chapter indices are zero based."),
+            promptResolver.render("image.consistency.extractLook")),
             ChatMessage(ChatRole.USER, "Character: ${current.name}\n${json.encodeToString(passages)}")), model.options.copy(reasoning = null))
         val clean = response.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
         val draft = json.decodeFromString<AppearanceDraft>(clean)
@@ -181,9 +181,10 @@ class ImageConsistencyRepository @Inject constructor(
             try {
                 val chat = clients.forRole(role)
                 val names = book.people.map { mapOf("id" to it.identity, "name" to it.name, "aliases" to it.aliases.joinToString(", ")) }
-                val instruction = "Plan one novel illustration. Return only JSON {cast:[known character ids], action, setting, composition, lighting, mood}. " +
-                    "Only describe actions, location, camera, light and mood. NEVER describe hair, eyes, face, body, age, clothing or visual style; fixed appearance cards are added by code. " +
-                    "Do not infer future plot or invent character ids. " + if (client.client.capabilities.tags) "Use concise English comma-separated tags in each scene field." else "Use concise English scene fields."
+                val instruction = promptResolver.render(
+                    "image.consistency.plan",
+                    mapOf("useTags" to client.client.capabilities.tags)
+                )
                 val response = chat.client.chat(listOf(ChatMessage(ChatRole.SYSTEM, instruction),
                     ChatMessage(ChatRole.USER, "Known cast: ${json.encodeToString(names)}\nScene: ${source.take(12_000)}")), chat.options.copy(reasoning = null))
                 shot = ShotParser.parse(response, allowed)

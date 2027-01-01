@@ -100,8 +100,10 @@ class ProactiveAnnotationLookaheadTest {
                 paidOffsets += chapter to bodies[chapter].indexOf(target)
                 """{"quote":"$target","note":"钟声把这段景色连了起来。"}"""
             }
-            val service = ProactiveAnnotationService(factory, mockk<AiMediaGenerationService>(), contexts)
-            val scheduler = ProactiveAnnotationScheduler(database, library, personas, settings, quota, service, applicationScope)
+            val service = ProactiveAnnotationService(factory, mockk<AiMediaGenerationService>(), contexts,
+                com.mozhi.reader.ai.prompt.SystemPromptResolver.DEFAULT)
+            val scheduler = ProactiveAnnotationScheduler(database, library, personas, settings, quota, service,
+                com.mozhi.reader.ai.prompt.SystemPromptResolver.DEFAULT, applicationScope)
             val notices = mutableListOf<ProactiveAnnotationBatchResult>()
             val noticesReady = CompletableDeferred<Unit>()
             applicationScope.launch(start = CoroutineStart.UNDISPATCHED) {

@@ -31,7 +31,7 @@ class DictionaryLookupViewModelTest {
             coEvery { repository.lookup("book") } returns listOf(
                 DictionaryDefinition("one", "词典一", "<p>book /bʊk/ 书本</p>"),
                 DictionaryDefinition("two", "词典二", "<p>book 预订</p>"))
-            val model = EnglishLearningViewModel(repository, settings, mockk(), mockk(relaxed = true))
+            val model = EnglishLearningViewModel(repository, settings, mockk(), com.mozhi.reader.ai.prompt.SystemPromptResolver.DEFAULT, mockk(relaxed = true))
             store.put("dictionary", model)
             model.lookup(DictionaryLookupHit("book", "Please book a room.", 4, 22))
             runCurrent()
@@ -65,7 +65,7 @@ class DictionaryLookupViewModelTest {
             coEvery { client.chat(any(), any()) } returns buildJsonObject {
                 put("gloss", "轻拽"); put("phonetic", "/tʌɡz/"); put("definition", definition)
             }.toString()
-            val model = EnglishLearningViewModel(repository, settings, clients, mockk(relaxed = true))
+            val model = EnglishLearningViewModel(repository, settings, clients, com.mozhi.reader.ai.prompt.SystemPromptResolver.DEFAULT, mockk(relaxed = true))
             store.put("dictionary", model)
             model.lookup(DictionaryLookupHit("tugs", "He tugs her sleeve.", 3, 12))
             runCurrent()
@@ -101,7 +101,7 @@ class DictionaryLookupViewModelTest {
             coEvery { client.chat(any(), any()) } returns buildJsonObject {
                 put("gloss", "意外发现"); put("phonetic", "/ˌserənˈdɪpəti/"); put("definition", definition)
             }.toString()
-            val model = EnglishLearningViewModel(repository, settings, clients, mockk(relaxed = true))
+            val model = EnglishLearningViewModel(repository, settings, clients, com.mozhi.reader.ai.prompt.SystemPromptResolver.DEFAULT, mockk(relaxed = true))
             store.put("dictionary", model)
             model.lookup(DictionaryLookupHit("serendipity", "A moment of serendipity.", 2, 10))
             runCurrent()
@@ -126,7 +126,7 @@ class DictionaryLookupViewModelTest {
             every { settings.settings } returns MutableStateFlow(ReaderSettings())
             coEvery { repository.list() } returns listOf(LocalDictionary("one", "词典一", 0))
             coEvery { repository.lookup("book") } returns listOf(DictionaryDefinition("one", "词典一", "<p>书本</p>"))
-            val model = EnglishLearningViewModel(repository, settings, clients, mockk(relaxed = true))
+            val model = EnglishLearningViewModel(repository, settings, clients, com.mozhi.reader.ai.prompt.SystemPromptResolver.DEFAULT, mockk(relaxed = true))
             store.put("dictionary", model)
             model.lookup(DictionaryLookupHit("book", "a book", 0, 0))
             runCurrent()
@@ -161,7 +161,7 @@ class DictionaryLookupViewModelTest {
                 listOf(LocalDictionary("two", "柯林斯高阶", 0)))
             val context = mockk<android.content.Context>()
             every { context.getString(com.mozhi.reader.R.string.dictionary_renamed, "柯林斯高阶") } returns "已重命名为「柯林斯高阶」"
-            val model = EnglishLearningViewModel(repository, settings, mockk(), context)
+            val model = EnglishLearningViewModel(repository, settings, mockk(), com.mozhi.reader.ai.prompt.SystemPromptResolver.DEFAULT, context)
             store.put("dictionary", model)
             runCurrent()
             model.deleteDictionary("one")
@@ -186,7 +186,7 @@ class DictionaryLookupViewModelTest {
             coEvery { repository.list() } returns listOf(LocalDictionary("first", "古汉语", 0), LocalDictionary("second", "汉语", 0))
             coEvery { repository.lookup("故") } returns listOf(DictionaryDefinition("first", "古汉语", "<b>故</b> 旧的"), DictionaryDefinition("second", "汉语", "<b>故</b> 缘故"))
             coEvery { settings.saveVocabulary(any(), any()) } just Runs
-            val model = EnglishLearningViewModel(repository, settings, mockk(), mockk(relaxed = true))
+            val model = EnglishLearningViewModel(repository, settings, mockk(), com.mozhi.reader.ai.prompt.SystemPromptResolver.DEFAULT, mockk(relaxed = true))
             store.put("dictionary", model)
             model.lookup(DictionaryLookupHit(" 故 ", "温故而知新", 3, 12))
             runCurrent()
