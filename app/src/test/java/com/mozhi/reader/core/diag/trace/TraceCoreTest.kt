@@ -191,6 +191,104 @@ class TraceCoreTest {
         }
     }
 
+    @Test
+    fun `tool calls are detected across wire dialects`() {
+        val openAi = TraceUsageParser.parse(
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"name\":\"grep_book\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n",
+            streaming = true
+        )
+        assertTrue(openAi.hasToolCalls)
+        val openAiStop = TraceUsageParser.parse(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n",
+            streaming = true
+        )
+        assertFalse(openAiStop.hasToolCalls)
+        val claude = TraceUsageParser.parse(
+            "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"search_book\"}}\n",
+            streaming = true
+        )
+        assertTrue(claude.hasToolCalls)
+        val gemini = TraceUsageParser.parse(
+            """{"candidates":[{"content":{"parts":[{"functionCall":{"name":"search_book","args":{}}}]},"finishReason":"STOP"}]}""",
+            streaming = false
+        )
+        assertTrue(gemini.hasToolCalls)
+        val responses = TraceUsageParser.parse(
+            "data: {\"type\":\"response.output_item.added\",\"item\":{\"type\":\"function_call\",\"name\":\"search_book\"}}\n",
+            streaming = true
+        )
+        assertTrue(responses.hasToolCalls)
+    }
+
+    @Test
+    fun `main answer with tool calls is finalized as main tool round`() {
+        val dir = Files.createTempDirectory("trace-tool-round").toFile()
+        try {
+            val meta = TraceCallMeta(
+                traceId = "tr_tool_round",
+                conversationId = 3,
+                startedAt = System.currentTimeMillis(),
+                purpose = TracePurpose.MAIN_ANSWER,
+                method = "POST",
+                url = "https://relay.example/v1/chat/completions"
+            )
+            val writer = TraceCallWriter(dir, meta, System.nanoTime(), streaming = true) {}
+            writer.setStatus(200)
+            writer.append(
+                ("data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"name\":\"grep_book\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n" +
+                    "data: [DONE]\n").toByteArray()
+            )
+            writer.markEof()
+            val saved = json.decodeFromString(TraceCallMeta.serializer(), File(dir, "meta.json").readText())
+            assertEquals(TracePurpose.MAIN_TOOL_ROUND, saved.purpose)
+            assertEquals("tool_calls", saved.finishReason)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `legacy trace purposes are refined for display`() {
+        fun meta(
+            purpose: TracePurpose = TracePurpose.MAIN_ANSWER,
+            finish: String? = null,
+            url: String = "https://relay.example/v1/chat/completions"
+        ) = TraceCallMeta(
+            traceId = "t",
+            conversationId = 1,
+            startedAt = 1,
+            purpose = purpose,
+            method = "POST",
+            url = url,
+            finishReason = finish
+        )
+        assertEquals(TracePurpose.MAIN_TOOL_ROUND, meta(finish = "tool_calls").displayPurpose())
+        assertEquals(TracePurpose.MAIN_TOOL_ROUND, meta(finish = "tool_use").displayPurpose())
+        assertEquals(TracePurpose.RERANK, meta(url = "https://open.cherryin.net/v1/rerank").displayPurpose())
+        assertEquals(TracePurpose.EMBEDDING, meta(url = "https://relay.example/v1/embeddings").displayPurpose())
+        assertEquals(TracePurpose.MAIN_ANSWER, meta(finish = "stop").displayPurpose())
+        assertEquals(TracePurpose.TOOL_PLANNER, meta(purpose = TracePurpose.TOOL_PLANNER, finish = "tool_use").displayPurpose())
+        assertEquals(TracePurpose.MAIN_TOOL_ROUND, meta(purpose = TracePurpose.MAIN_TOOL_ROUND, finish = "tool_calls").displayPurpose())
+    }
+
+    @Test
+    fun `sub call trace keeps parent attribution with own purpose and call site`() {
+        val parent = ApiTraceContext(
+            conversationId = 9L,
+            purpose = TracePurpose.MAIN_ANSWER,
+            turnId = "turn-1",
+            roundId = "round-1",
+            modelRole = "main"
+        )
+        val sub = parent.forSubCall(TracePurpose.RERANK, "ConfiguredChunkReranker")
+        assertEquals(TracePurpose.RERANK, sub.purpose)
+        assertEquals("ConfiguredChunkReranker", sub.callSite)
+        assertEquals(9L, sub.conversationId)
+        assertEquals("turn-1", sub.turnId)
+        assertEquals("round-1", sub.roundId)
+        assertEquals("main", sub.modelRole)
+    }
+
     private fun findDecryptScript(): File? {
         var current: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         repeat(6) {

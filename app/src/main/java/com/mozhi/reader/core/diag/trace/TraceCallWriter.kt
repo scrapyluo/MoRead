@@ -144,6 +144,11 @@ class TraceCallWriter(
             responseIncomplete = !complete,
             finishReason = parsed.finishReason ?: meta.finishReason,
             responseId = parsed.responseId ?: meta.responseId,
+            purpose = if (meta.purpose == TracePurpose.MAIN_ANSWER && parsed.hasToolCalls) {
+                TracePurpose.MAIN_TOOL_ROUND
+            } else {
+                meta.purpose
+            },
             usage = parsed.usage,
             usageMissing = !TraceUsageParser.hasUsage(parsed.usage),
             redactions = redactions,

@@ -232,7 +232,8 @@ class SessionTraceStore @Inject constructor(
         var lastCallAt = segment.startedAt
         val purposes = mutableMapOf<TracePurpose, Int>()
         metas.forEach { meta ->
-            purposes[meta.purpose] = (purposes[meta.purpose] ?: 0) + 1
+            val purpose = meta.displayPurpose()
+            purposes[purpose] = (purposes[purpose] ?: 0) + 1
             redactions += meta.redactions
             if (!TraceUsageParser.hasUsage(meta.usage)) missing++ else usage = usage.plus(TraceUsageParser.summarize(meta.usage))
             if (meta.responseIncomplete) incomplete++

@@ -8,7 +8,9 @@ import com.mozhi.reader.ai.search.WebSearchService
 import com.mozhi.reader.core.database.entity.AnnotationColors
 import com.mozhi.reader.core.database.entity.ModelRole
 import com.mozhi.reader.core.datastore.ReaderSettingsRepository
+import com.mozhi.reader.core.diag.trace.TracePurpose
 import com.mozhi.reader.core.diag.trace.currentApiTrace
+import com.mozhi.reader.core.diag.trace.forSubCall
 import com.mozhi.reader.core.datastore.BookEmbeddingSettingsStore
 import com.mozhi.reader.core.library.AnnotationRepository
 import com.mozhi.reader.core.library.LibraryRepository
@@ -72,10 +74,11 @@ class ReaderToolset @Inject constructor(
     ): List<AgentTool> {
         val embedQuery: suspend (String) -> FloatArray = { query ->
             val resolved = clientFactory.get().forRole(ModelRole.EMBEDDING)
-            val trace = currentApiTrace()
+            // Own purpose/call site for the trace; the parent round id is kept for attribution.
+            val trace = currentApiTrace()?.forSubCall(TracePurpose.EMBEDDING, "ReaderToolset.embedQuery")
             val context = (com.mozhi.reader.core.usage.ModelCallContext.fromTrace(trace)
                 ?: com.mozhi.reader.core.usage.ModelCallContext()).copy(
-                purpose = com.mozhi.reader.core.diag.trace.TracePurpose.EMBEDDING,
+                purpose = TracePurpose.EMBEDDING,
                 callSite = "ReaderToolset.embedQuery"
             )
             Embeddings.conformToIndex(resolved.client.embed(listOf(query), trace, context).first())

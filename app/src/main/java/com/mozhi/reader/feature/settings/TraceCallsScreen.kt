@@ -29,6 +29,7 @@ import com.mozhi.reader.core.diag.trace.TraceCallEntry
 import com.mozhi.reader.core.diag.trace.TraceCallMeta
 import com.mozhi.reader.core.diag.trace.TraceSummary
 import com.mozhi.reader.core.diag.trace.TraceUsageParser
+import com.mozhi.reader.core.diag.trace.displayPurpose
 import com.mozhi.reader.ui.components.FrostedSurface
 import com.mozhi.reader.ui.components.MoReadSecondaryPage
 
@@ -150,7 +151,7 @@ private fun TraceCallCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        "#$index ${meta.purpose.label}",
+                        "#$index ${meta.displayPurpose().label}",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Medium
                     )

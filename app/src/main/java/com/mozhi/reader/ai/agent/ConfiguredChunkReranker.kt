@@ -1,7 +1,9 @@
 package com.mozhi.reader.ai.agent
 
 import com.mozhi.reader.ai.client.AiClientFactory
+import com.mozhi.reader.core.diag.trace.TracePurpose
 import com.mozhi.reader.core.diag.trace.currentApiTrace
+import com.mozhi.reader.core.diag.trace.forSubCall
 import com.mozhi.reader.core.retrieval.ChunkReranker
 import com.mozhi.reader.core.retrieval.RetrievalCandidate
 import java.io.IOException
@@ -14,10 +16,11 @@ class ConfiguredChunkReranker @Inject constructor(private val factory: dagger.La
     override suspend fun rerank(query: String, candidates: List<RetrievalCandidate>): List<RetrievalCandidate> {
         if (candidates.size < 2) return candidates
         val client = factory.get().rerankerOrNull() ?: return candidates
-        val trace = currentApiTrace()
+        // Own purpose/call site for the trace; the parent round id is kept for attribution.
+        val trace = currentApiTrace()?.forSubCall(TracePurpose.RERANK, "ConfiguredChunkReranker")
         val context = (com.mozhi.reader.core.usage.ModelCallContext.fromTrace(trace)
             ?: com.mozhi.reader.core.usage.ModelCallContext()).copy(
-            purpose = com.mozhi.reader.core.diag.trace.TracePurpose.RERANK,
+            purpose = TracePurpose.RERANK,
             callSite = "ConfiguredChunkReranker"
         )
         return rerankWithBudget(query, candidates, rank = { q, docs -> client.rank(q, docs, trace, context) })

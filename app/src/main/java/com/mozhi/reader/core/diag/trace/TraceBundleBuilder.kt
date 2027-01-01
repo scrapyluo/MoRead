@@ -66,7 +66,7 @@ class TraceBundleBuilder @Inject constructor(
             TraceCallIndex(
                 index = index + 1,
                 startedAt = plan.meta.startedAt,
-                purpose = plan.meta.purpose,
+                purpose = plan.meta.displayPurpose(),
                 status = plan.meta.status,
                 streaming = plan.meta.streaming,
                 durationMs = plan.meta.durationMs,
@@ -140,6 +140,7 @@ class TraceBundleBuilder @Inject constructor(
                 plans.forEachIndexed { index, plan ->
                     val prefix = "calls/${index + 1}"
                     val meta = plan.meta.copy(
+                        purpose = plan.meta.displayPurpose(),
                         redactions = plan.meta.redactions + plan.extraRedactions(),
                         requestFile = plan.request?.let { "request.json" },
                         responseFile = plan.response?.let { plan.responseName }
@@ -243,8 +244,9 @@ class TraceBundleBuilder @Inject constructor(
 
             ## 分析建议
 
-            1. 按 `purpose` 拆分成本：`main_answer`、`tool_planner`、`rerank`、`embedding`、
-               `rolling_summary`、`memory_consolidation`、`reply_suggestion`。
+            1. 按 `purpose` 拆分成本：`main_answer`（最终回答轮）、`main_tool_round`（主模型工具轮）、
+               `tool_planner`、`rerank`、`embedding`、`rolling_summary`、`memory_consolidation`、
+               `reply_suggestion`。
             2. 对同一回合按时间排序，比较每轮 `input` token 和请求体大小，找出重复历史、
                工具结果膨胀或 planner 额外开销。
             3. 检查 system、工具 schema、历史消息、工具结果各自占请求体的比例。

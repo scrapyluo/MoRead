@@ -122,4 +122,91 @@ class TraceStoreBundleTest {
             root.deleteRecursively()
         }
     }
+
+    @Test
+    fun `legacy trace calls are summarized and exported with corrected purposes`() = runBlocking {
+        val root = Files.createTempDirectory("trace-legacy").toFile()
+        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        try {
+            val context = mockk<Context>()
+            every { context.filesDir } returns root
+            every { context.cacheDir } returns File(root, "cache").apply { mkdirs() }
+            val prefs = PreferenceDataStoreFactory.create(scope = scope) {
+                File(root, "trace-legacy.preferences_pb")
+            }
+            val store = SessionTraceStore(context, prefs)
+            val traceId = "tr_legacy"
+            val dir = store.traceDir(7L, traceId)
+            File(dir, "calls").mkdirs()
+            File(dir, "trace.json").writeText(
+                """{"schemaVersion":1,"traceId":"$traceId","conversationId":7,"startedAt":1000,"captureComplete":true}"""
+            )
+            fun writeCall(name: String, meta: String) {
+                File(dir, "calls/$name").mkdirs()
+                File(dir, "calls/$name/meta.json").writeText(meta)
+            }
+            writeCall(
+                "1",
+                """{"traceId":"$traceId","conversationId":7,"startedAt":1001,"purpose":"main_answer","method":"POST","url":"https://relay.example/v1/chat/completions","model":"deepseek-flash","status":200,"finishReason":"tool_calls","usageMissing":false}"""
+            )
+            writeCall(
+                "2",
+                """{"traceId":"$traceId","conversationId":7,"startedAt":1002,"purpose":"main_answer","method":"POST","url":"https://open.cherryin.net/v1/rerank","model":"qwen/qwen3-reranker-8b","status":200,"usageMissing":false}"""
+            )
+            writeCall(
+                "3",
+                """{"traceId":"$traceId","conversationId":7,"startedAt":1003,"purpose":"main_answer","method":"POST","url":"https://relay.example/v1/chat/completions","model":"deepseek-flash","status":200,"finishReason":"stop","usageMissing":false}"""
+            )
+
+            val summary = store.listSummaries().single()
+            assertEquals(
+                mapOf(
+                    TracePurpose.MAIN_TOOL_ROUND to 1,
+                    TracePurpose.RERANK to 1,
+                    TracePurpose.MAIN_ANSWER to 1
+                ),
+                summary.purposes
+            )
+            assertEquals(
+                listOf(TracePurpose.MAIN_TOOL_ROUND, TracePurpose.RERANK, TracePurpose.MAIN_ANSWER),
+                store.listCalls(7L, traceId).map { it.meta.displayPurpose() }
+            )
+
+            val dao = mockk<ChatDao>()
+            coEvery { dao.getConversation(7L) } returns ConversationEntity(
+                id = 7L,
+                bookId = null,
+                title = "旧追踪",
+                type = "COMPANION",
+                createdAt = 1000,
+                updatedAt = 1000
+            )
+            coEvery { dao.getMessages(7L) } returns emptyList()
+            val zip = TraceBundleBuilder(context, dao, store).build(summary, generatedAt = 1234)
+            val entries = mutableMapOf<String, String>()
+            ZipInputStream(zip.inputStream()).use { input ->
+                while (true) {
+                    val entry = input.nextEntry ?: break
+                    entries[entry.name] = input.readBytes().toString(Charsets.UTF_8)
+                }
+            }
+            val lenient = Json { ignoreUnknownKeys = true }
+            val manifest = lenient.decodeFromString(TraceManifest.serializer(), entries.getValue("manifest.json"))
+            assertEquals(
+                listOf(TracePurpose.MAIN_TOOL_ROUND, TracePurpose.RERANK, TracePurpose.MAIN_ANSWER),
+                manifest.calls.map { it.purpose }
+            )
+            assertEquals(
+                TracePurpose.MAIN_TOOL_ROUND,
+                lenient.decodeFromString(TraceCallMeta.serializer(), entries.getValue("calls/1/meta.json")).purpose
+            )
+            assertEquals(
+                TracePurpose.RERANK,
+                lenient.decodeFromString(TraceCallMeta.serializer(), entries.getValue("calls/2/meta.json")).purpose
+            )
+        } finally {
+            scope.cancel()
+            root.deleteRecursively()
+        }
+    }
 }

@@ -41,7 +41,11 @@ enum class TracePurpose(val wire: String, val label: String) {
     PARAGRAPH_TRANSLATION("paragraph_translation", "本段对照"),
 
     @SerialName("other")
-    OTHER("other", "其他");
+    OTHER("other", "其他"),
+
+    /** 主模型在回答阶段自己发起了工具调用（不是最终回答）。 */
+    @SerialName("main_tool_round")
+    MAIN_TOOL_ROUND("main_tool_round", "主模型工具轮");
 
     companion object {
         fun fromWire(value: String?): TracePurpose =
@@ -64,6 +68,13 @@ data class ApiTraceContext(
 
 /** OkHttp Request 的追踪标签；不参与网络传输，也不会被写进请求体。 */
 class ApiTraceRequestTag(val context: ApiTraceContext)
+
+/**
+ * Trace context for a nested call (embedding/rerank) made while executing a tool round: own
+ * purpose and call site, while keeping the parent conversation/turn/round for attribution.
+ */
+fun ApiTraceContext.forSubCall(purpose: TracePurpose, callSite: String): ApiTraceContext =
+    copy(purpose = purpose, callSite = callSite)
 
 @Serializable
 data class TraceSegment(
@@ -109,6 +120,21 @@ data class TraceCallMeta(
     val requestFile: String? = null,
     val responseFile: String? = null
 )
+
+private val TOOL_CALL_FINISH_REASONS = setOf("tool_calls", "tool_use", "function_call")
+
+/**
+ * Effective purpose for display and summaries. Older trace files recorded every main-model
+ * round as [TracePurpose.MAIN_ANSWER] (including tool rounds) and nested rerank/embedding calls
+ * inherited their parent round's purpose; fall back to response/URL hints for those.
+ */
+fun TraceCallMeta.displayPurpose(): TracePurpose = when {
+    purpose != TracePurpose.MAIN_ANSWER -> purpose
+    finishReason in TOOL_CALL_FINISH_REASONS -> TracePurpose.MAIN_TOOL_ROUND
+    url.contains("rerank", ignoreCase = true) -> TracePurpose.RERANK
+    url.contains("embed", ignoreCase = true) -> TracePurpose.EMBEDDING
+    else -> purpose
+}
 
 /** 详情页列表项：目录名用于按需读取请求/响应正文。 */
 data class TraceCallEntry(

@@ -17,10 +17,12 @@ object TraceUsageParser {
     data class Parsed(
         val usage: JsonObject?,
         val finishReason: String?,
-        val responseId: String?
+        val responseId: String?,
+        val hasToolCalls: Boolean = false
     )
 
     private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+    private val RESPONSE_TOOL_ITEM_TYPES = setOf("response.output_item.added", "response.output_item.done")
 
     fun parse(text: String, streaming: Boolean): Parsed {
         if (text.isBlank()) return Parsed(null, null, null)
@@ -31,6 +33,7 @@ object TraceUsageParser {
         var usage: JsonObject? = null
         var finishReason: String? = null
         var responseId: String? = null
+        var hasToolCalls = false
         text.lineSequence().forEach { line ->
             val payload = line.trim().removePrefix("data:").trim()
             if (payload.isEmpty() || payload == "[DONE]" || payload.startsWith("event:")) return@forEach
@@ -40,8 +43,9 @@ object TraceUsageParser {
             usage = merge(usage, parsed.usage)
             finishReason = parsed.finishReason ?: finishReason
             responseId = parsed.responseId ?: responseId
+            hasToolCalls = hasToolCalls || parsed.hasToolCalls
         }
-        return Parsed(usage, finishReason, responseId)
+        return Parsed(usage, finishReason, responseId, hasToolCalls)
     }
 
     private fun parseRoot(root: JsonObject): Parsed {
@@ -66,8 +70,49 @@ object TraceUsageParser {
             ?: (root["response"] as? JsonObject)?.let { (it["id"] as? JsonPrimitive)?.contentOrNull() }
             ?: (root["message"] as? JsonObject)?.let { (it["id"] as? JsonPrimitive)?.contentOrNull() }
             ?: (root["responseId"] as? JsonPrimitive)?.contentOrNull()
-        return Parsed(usage, finish, id)
+        return Parsed(usage, finish, id, hasToolCalls(root))
     }
+
+    /** Whether this response asked the model to call tools, across all supported wire dialects. */
+    private fun hasToolCalls(root: JsonObject): Boolean {
+        val choice = (root["choices"] as? JsonArray)?.firstOrNull() as? JsonObject
+        if (choice != null) {
+            if (choice.string("finish_reason")?.let { it in setOf("tool_calls", "function_call") } == true) return true
+            val calls = (choice["delta"] as? JsonObject)?.get("tool_calls")
+                ?: (choice["message"] as? JsonObject)?.get("tool_calls")
+            if (calls is JsonArray && calls.isNotEmpty()) return true
+        }
+        if (root.string("type") == "content_block_start" &&
+            (root["content_block"] as? JsonObject)?.string("type") == "tool_use"
+        ) return true
+        val content = (root["content"] as? JsonArray)
+            ?: ((root["message"] as? JsonObject)?.get("content") as? JsonArray)
+        if (content?.any { (it as? JsonObject)?.string("type") == "tool_use" } == true) return true
+        val stopReason = (root["delta"] as? JsonObject)?.string("stop_reason")
+            ?: root.string("stop_reason")
+        if (stopReason == "tool_use") return true
+        val candidates = root["candidates"] as? JsonArray
+        if (candidates != null) {
+            for (candidate in candidates) {
+                val parts = ((candidate as? JsonObject)?.get("content") as? JsonObject)?.get("parts") as? JsonArray
+                if (parts?.any { part ->
+                        val obj = part as? JsonObject ?: return@any false
+                        obj.containsKey("functionCall") || obj.containsKey("function_call")
+                    } == true) return true
+            }
+        }
+        if (root.string("type")?.let { it in RESPONSE_TOOL_ITEM_TYPES } == true &&
+            (root["item"] as? JsonObject)?.string("type") == "function_call"
+        ) return true
+        val outputs = listOfNotNull(
+            root["output"] as? JsonArray,
+            (root["response"] as? JsonObject)?.get("output") as? JsonArray
+        )
+        if (outputs.any { output -> output.any { (it as? JsonObject)?.string("type") == "function_call" } }) return true
+        return false
+    }
+
+    private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull()
 
     private fun merge(base: JsonObject?, incoming: JsonObject?): JsonObject? {
         if (base == null) return incoming
