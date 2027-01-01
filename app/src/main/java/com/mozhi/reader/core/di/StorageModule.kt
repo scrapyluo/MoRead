@@ -72,7 +72,8 @@ object StorageModule {
                 DatabaseMigrations.Migration31To32,
                 DatabaseMigrations.Migration32To33,
                 DatabaseMigrations.Migration33To34,
-                DatabaseMigrations.Migration34To35
+                DatabaseMigrations.Migration34To35,
+                DatabaseMigrations.Migration35To36
             )
             .addCallback(PersonaSeeds.onCreate)
             .build()
@@ -107,6 +108,10 @@ object StorageModule {
 
     @Provides
     fun provideAudiobookDao(database: MoReadDatabase): AudiobookDao = database.audiobookDao()
+
+    @Provides
+    fun provideModelUsageDao(database: MoReadDatabase): com.mozhi.reader.core.usage.ModelUsageDao =
+        database.modelUsageDao()
 
     @Provides
     @Singleton

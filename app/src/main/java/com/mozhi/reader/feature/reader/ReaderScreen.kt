@@ -1145,10 +1145,14 @@ fun ReaderScreen(
         )
 
         screenState.paragraphTranslation?.let { target ->
+            val paragraphUsage by remember(target.translation.usageKey) {
+                viewModel.paragraphUsage(target.translation.usageKey)
+            }.collectAsStateWithLifecycle(initialValue = emptyList())
             ParagraphTranslationActionsDialog(
                 translation = target.translation,
                 visible = bookId in state.settings.bilingualBooks,
                 busy = state.translation.busy,
+                usage = paragraphUsage,
                 onRetranslate = {
                     viewModel.retranslateParagraph(target)
                     screenState.paragraphTranslation = null
@@ -1287,12 +1291,18 @@ fun ReaderScreen(
             },
             onStop = { autoRead.stop(); screenState.activeSheet = null }
         )
-        ReaderSheet.BILINGUAL -> BilingualReadingDialog(
-            visible = bookId in state.settings.bilingualBooks, state = state.translation,
-            onVisible = viewModel::setBilingualVisible, onPage = viewModel::translateCurrentPage,
-            onChapter = viewModel::translateCurrentChapter, onStop = viewModel::stopTranslation,
-            onDismiss = { screenState.activeSheet = null }
-        )
+        ReaderSheet.BILINGUAL -> {
+            val batchUsage by remember(state.translation.usageKeys) {
+                viewModel.paragraphBatchUsage(state.translation.usageKeys)
+            }.collectAsStateWithLifecycle(initialValue = emptyList())
+            BilingualReadingDialog(
+                visible = bookId in state.settings.bilingualBooks, state = state.translation,
+                onVisible = viewModel::setBilingualVisible, onPage = viewModel::translateCurrentPage,
+                onChapter = viewModel::translateCurrentChapter, onStop = viewModel::stopTranslation,
+                onDismiss = { screenState.activeSheet = null },
+                usage = batchUsage
+            )
+        }
         ReaderSheet.DICTIONARY -> screenState.dictionaryHit?.let { hit ->
             DictionaryLookupDialog(bookId, hit, state.settings, palette,
                 onDismiss = { screenState.activeSheet = null; screenState.dictionaryHit = null })

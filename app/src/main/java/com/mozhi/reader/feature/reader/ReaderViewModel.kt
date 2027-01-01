@@ -100,8 +100,16 @@ class ReaderViewModel @Inject constructor(
     private val chapterPresenter: ChineseChapterPresenter,
     private val chineseTextConverter: ChineseTextConverter,
     private val paragraphTranslations: ParagraphTranslationRepository,
-    private val translationClients: AiClientFactory
+    private val translationClients: AiClientFactory,
+    private val modelUsageRepository: com.mozhi.reader.core.usage.ModelUsageRepository
 ) : ViewModel(), ReaderContentController.Listener {
+    /** 单段译文对应的模型调用用量记录（按 usageKey 关联）。 */
+    fun paragraphUsage(usageKey: String): kotlinx.coroutines.flow.Flow<List<com.mozhi.reader.core.usage.ModelUsageRecord>> =
+        modelUsageRepository.observeByCorrelation(usageKey)
+
+    /** 一次批量翻译（当前页/章）已完成段落的用量记录。 */
+    fun paragraphBatchUsage(usageKeys: List<String>): kotlinx.coroutines.flow.Flow<List<com.mozhi.reader.core.usage.ModelUsageRecord>> =
+        modelUsageRepository.observeByCorrelations(usageKeys)
     private val bookId: Long = savedStateHandle.requireBookId()
 
     // 首帧就用热缓存里的真实设置：默认值画一帧再换纸色，进场会可见地跳一下。
@@ -510,12 +518,15 @@ class ReaderViewModel @Inject constructor(
                 }
                 settingsRepository.setBilingual(bookId, true)
                 var resolvedModel: ResolvedChatClient? = null
+                val completedUsageKeys = mutableListOf<String>()
                 selected.forEachIndexed { index, paragraph ->
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
                     val targetCode = mutableState.value.settings.translationTarget
                     // 换了译文语言的旧缓存不复用，免得一章里混着两种语言的译文。
                     val existing = cached.firstOrNull { it.start == paragraph.start && it.targetCode == TranslationTarget.fromCode(targetCode).code }
                         .takeUnless { replaceCached }
+                    val usageKey = existing?.usageKey?.takeIf { it.isNotBlank() }
+                        ?: java.util.UUID.randomUUID().toString()
                     val translated = existing?.copy(hidden = false) ?: run {
                         val client = resolvedModel ?: translationClients.forRole(ModelRole.TRANSLATION).also { resolvedModel = it }
                         val parts = paragraph.text.chunked(6000)
@@ -523,14 +534,20 @@ class ReaderViewModel @Inject constructor(
                             resolvedLearningLanguage(body),
                             com.mozhi.reader.core.dictionary.TranslationTarget.fromCode(mutableState.value.settings.translationTarget)
                         )
+                        val callContext = com.mozhi.reader.core.usage.ModelCallContext(
+                            purpose = com.mozhi.reader.core.diag.trace.TracePurpose.PARAGRAPH_TRANSLATION,
+                            callSite = "Reader.translateParagraph",
+                            correlationId = usageKey
+                        )
                         val chinese = parts.map { part ->
                             client.client.chat(listOf(
                                 ChatMessage(ChatRole.SYSTEM, prompt),
                                 ChatMessage(ChatRole.USER, part)
-                            ), client.options.copy(reasoning = null)).trim().also { require(it.isNotBlank()) { "AI 返回了空译文，请重试" }; require(it.length <= 24_000) { "AI 译文过长，请重试" } }
+                            ), client.options.copy(reasoning = null, callContext = callContext)).trim().also { require(it.isNotBlank()) { "AI 返回了空译文，请重试" }; require(it.length <= 24_000) { "AI 译文过长，请重试" } }
                         }.joinToString("\n")
                         ParagraphTranslation(paragraph.start, paragraph.end, paragraph.key, chinese,
-                            target = TranslationTarget.fromCode(targetCode).code.takeUnless { it == TranslationTarget.ZH_HANS.code }.orEmpty())
+                            target = TranslationTarget.fromCode(targetCode).code.takeUnless { it == TranslationTarget.ZH_HANS.code }.orEmpty(),
+                            usageKey = usageKey)
                     }
                     val current = libraryRepository.readChapterText(bookId, chapterEntities[chapterIndex])
                     // An edit invalidates the request before publishing it; conversion is presentation only.
@@ -538,7 +555,17 @@ class ReaderViewModel @Inject constructor(
                     require(translated.matches(shown)) { "原文已变化，请重新翻译" }
                     cached = paragraphTranslations.save(bookId, chapterIndex, body, translated)
                     contentController.setParagraphTranslations(chapterIndex, cached)
-                    mutableState.update { it.copy(translation = ReaderTranslationState(true, index + 1, selected.size)) }
+                    if (existing == null) completedUsageKeys += usageKey
+                    mutableState.update {
+                        it.copy(
+                            translation = ReaderTranslationState(
+                                busy = true,
+                                done = index + 1,
+                                total = selected.size,
+                                usageKeys = completedUsageKeys.toList()
+                            )
+                        )
+                    }
                 }
                 mutableState.update { it.copy(translation = it.translation.copy(message = "译文已缓存，可随时隐藏或显示")) }
             } catch (cancelled: CancellationException) {

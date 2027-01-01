@@ -72,7 +72,13 @@ class ReaderToolset @Inject constructor(
     ): List<AgentTool> {
         val embedQuery: suspend (String) -> FloatArray = { query ->
             val resolved = clientFactory.get().forRole(ModelRole.EMBEDDING)
-            Embeddings.conformToIndex(resolved.client.embed(listOf(query), currentApiTrace()).first())
+            val trace = currentApiTrace()
+            val context = (com.mozhi.reader.core.usage.ModelCallContext.fromTrace(trace)
+                ?: com.mozhi.reader.core.usage.ModelCallContext()).copy(
+                purpose = com.mozhi.reader.core.diag.trace.TracePurpose.EMBEDDING,
+                callSite = "ReaderToolset.embedQuery"
+            )
+            Embeddings.conformToIndex(resolved.client.embed(listOf(query), trace, context).first())
         }
         val currentScope: suspend () -> ReadingScope = {
             val book = libraryRepository.getBook(bookId) ?: error("书籍已不存在")

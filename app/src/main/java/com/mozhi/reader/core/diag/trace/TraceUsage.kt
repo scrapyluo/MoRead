@@ -1,5 +1,6 @@
 package com.mozhi.reader.core.diag.trace
 
+import com.mozhi.reader.core.usage.UsageBreakdownParser
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -85,28 +86,13 @@ object TraceUsageParser {
 
     fun summarize(usage: JsonObject?): TraceUsageSummary {
         if (usage == null) return TraceUsageSummary()
-        fun direct(key: String): Long? =
-            (usage[key] as? JsonPrimitive)?.longOrNull
-        fun nested(parent: String, key: String): Long? =
-            (usage[parent] as? JsonObject)?.let { (it[key] as? JsonPrimitive)?.longOrNull }
-        val input = direct("prompt_tokens")
-            ?: direct("input_tokens")
-            ?: direct("promptTokenCount")
-        val output = direct("completion_tokens")
-            ?: direct("output_tokens")
-            ?: direct("candidatesTokenCount")
-        val cached = nested("prompt_tokens_details", "cached_tokens")
-            ?: nested("input_tokens_details", "cached_tokens")
-            ?: direct("cache_read_input_tokens")
-            ?: direct("cachedContentTokenCount")
-            ?: direct("prompt_cache_hit_tokens")
-            ?: direct("cached_tokens")
-        val cacheCreation = direct("cache_creation_input_tokens")
-        val reasoning = nested("completion_tokens_details", "reasoning_tokens")
-            ?: nested("output_tokens_details", "reasoning_tokens")
-            ?: direct("thoughtsTokenCount")
-            ?: direct("reasoning_tokens")
-        return TraceUsageSummary(input, output, cached, cacheCreation, reasoning)
+        return TraceUsageSummary(
+            inputTokens = UsageBreakdownParser.rawInput(usage),
+            outputTokens = UsageBreakdownParser.rawOutput(usage),
+            cachedTokens = UsageBreakdownParser.cacheRead(usage),
+            cacheCreationTokens = UsageBreakdownParser.cacheWriteTotal(usage),
+            reasoningTokens = UsageBreakdownParser.reasoning(usage)
+        )
     }
 
     fun hasUsage(usage: JsonObject?): Boolean = usage != null && usage.isNotEmpty()

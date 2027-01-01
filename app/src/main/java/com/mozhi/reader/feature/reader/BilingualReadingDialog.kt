@@ -19,7 +19,8 @@ import com.mozhi.reader.ui.components.blockSheetDrag
 internal fun BilingualReadingDialog(
     visible: Boolean, state: ReaderTranslationState, onVisible: (Boolean) -> Unit,
     onPage: (Boolean) -> Unit, onChapter: (Boolean) -> Unit, onStop: () -> Unit, onDismiss: () -> Unit,
-    viewModel: TranslationModelViewModel = hiltViewModel()
+    viewModel: TranslationModelViewModel = hiltViewModel(),
+    usage: List<com.mozhi.reader.core.usage.ModelUsageRecord> = emptyList()
 ) {
     var advanced by rememberSaveable { mutableStateOf(false) }
     var replaceCached by rememberSaveable { mutableStateOf(false) }
@@ -53,6 +54,12 @@ internal fun BilingualReadingDialog(
             state.message?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 2,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
         }
+        if (usage.isNotEmpty()) {
+            UsageLine(
+                records = usage,
+                context = com.mozhi.reader.core.datastore.UsageDisplayContext.PARAGRAPH
+            )
+        }
     }
 }
 
@@ -64,10 +71,17 @@ internal fun ParagraphTranslationActionsDialog(
     onRetranslate: () -> Unit,
     onDelete: () -> Unit,
     onToggle: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    usage: List<com.mozhi.reader.core.usage.ModelUsageRecord> = emptyList()
 ) {
     ReaderTranslationDialog("本段译文", onDismiss) {
         Text(translation.chinese)
+        if (usage.isNotEmpty()) {
+            UsageLine(
+                records = usage,
+                context = com.mozhi.reader.core.datastore.UsageDisplayContext.PARAGRAPH
+            )
+        }
         OutlinedButton(onClick = onRetranslate, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("重新翻译本段") }
         OutlinedButton(onClick = onToggle, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
             Text(if (translation.hidden || !visible) "显示本段译文" else "隐藏本段译文")

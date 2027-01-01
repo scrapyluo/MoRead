@@ -17,6 +17,8 @@ import com.mozhi.reader.core.security.ApiKeyStore
 import com.mozhi.reader.core.speech.TtsSettingsStore
 import com.mozhi.reader.core.speech.TtsSettings
 import com.mozhi.reader.core.speech.TtsApiProvider
+import com.mozhi.reader.core.usage.ModelIdentity
+import com.mozhi.reader.core.usage.ModelUsageRecorder
 import javax.inject.Inject
 import javax.inject.Singleton
 import okhttp3.OkHttpClient
@@ -51,12 +53,13 @@ class AiClientFactory @Inject constructor(
     private val imageApiSettingsStore: ImageApiSettingsStore,
     private val apiKeyStore: ApiKeyStore,
     private val httpClient: OkHttpClient,
-    private val globalPromptPresetStore: GlobalPromptPresetStore
+    private val globalPromptPresetStore: GlobalPromptPresetStore,
+    private val usageRecorder: ModelUsageRecorder? = null
 ) {
     /** Resolves the model assigned to [role] or throws a guided [AiClientException]. */
     suspend fun forRole(role: ModelRole): ResolvedChatClient {
         val (provider, model) = resolve(role)
-        val resolved = forModel(provider, model)
+        val resolved = forModel(provider, model, role)
         if (role != ModelRole.CHAT) return resolved
         val presets = globalPromptPresetStore.current().filter { it.enabled }
         return if (presets.isEmpty()) resolved else resolved.copy(
@@ -64,7 +67,11 @@ class AiClientFactory @Inject constructor(
         )
     }
 
-    fun forModel(provider: AiProviderEntity, model: AiModelEntity): ResolvedChatClient {
+    fun forModel(
+        provider: AiProviderEntity,
+        model: AiModelEntity,
+        role: ModelRole? = null
+    ): ResolvedChatClient {
         val apiKey = providerRepository.apiKeyFor(provider)
             ?.takeIf(String::isNotBlank)
             ?: throw AiClientException.MissingKey(provider.name)
@@ -79,6 +86,16 @@ class AiClientFactory @Inject constructor(
                 "媒体模型请通过专用客户端调用"
             )
         }
+        val identity = ModelIdentity(
+            providerId = provider.id.takeIf { it > 0 },
+            providerName = provider.name,
+            adapter = provider.adapter.name,
+            apiKeyAlias = provider.apiKeyAlias,
+            modelId = model.id.takeIf { it > 0 },
+            modelName = model.modelName,
+            role = role?.name,
+            dialect = dialect.name
+        )
         val chatEndpoint = model.endpointPath.takeIf { route is ModelProtocolRoute.Chat }.orEmpty()
         val embeddingEndpoint = model.endpointPath
             .takeIf { route is ModelProtocolRoute.Embedding }
@@ -91,7 +108,9 @@ class AiClientFactory @Inject constructor(
                 httpClient,
                 chatEndpointPath = chatEndpoint,
                 embeddingEndpointPath = embeddingEndpoint,
-                extraJson = mergedExtraJson
+                extraJson = mergedExtraJson,
+                usageRecorder = usageRecorder,
+                identity = identity
             )
             ApiDialect.OPENAI_RESPONSES -> OpenAiResponsesClient(
                 provider.baseUrl,
@@ -100,16 +119,27 @@ class AiClientFactory @Inject constructor(
                 httpClient,
                 responsesEndpointPath = chatEndpoint,
                 embeddingEndpointPath = embeddingEndpoint,
-                extraJson = mergedExtraJson
+                extraJson = mergedExtraJson,
+                usageRecorder = usageRecorder,
+                identity = identity
             )
             ApiDialect.CLAUDE -> ClaudeClient(
                 provider.baseUrl,
                 apiKey,
                 model.modelName,
                 httpClient,
-                endpointPath = chatEndpoint
+                endpointPath = chatEndpoint,
+                usageRecorder = usageRecorder,
+                identity = identity
             )
-            ApiDialect.GEMINI -> GeminiClient(provider.baseUrl, apiKey, model.modelName, httpClient)
+            ApiDialect.GEMINI -> GeminiClient(
+                provider.baseUrl,
+                apiKey,
+                model.modelName,
+                httpClient,
+                usageRecorder = usageRecorder,
+                identity = identity
+            )
         }
         return ResolvedChatClient(
             client = client,
@@ -152,8 +182,19 @@ class AiClientFactory @Inject constructor(
         }
         val key = providerRepository.apiKeyFor(provider)?.takeIf(String::isNotBlank)
             ?: throw AiClientException.MissingKey(provider.name)
+        val identity = ModelIdentity(
+            providerId = provider.id.takeIf { it > 0 },
+            providerName = provider.name,
+            adapter = provider.adapter.name,
+            apiKeyAlias = provider.apiKeyAlias,
+            modelId = model.id.takeIf { it > 0 },
+            modelName = model.modelName,
+            role = ModelRole.RERANK.name,
+            dialect = "RERANK"
+        )
         return RerankApiClient(provider.baseUrl, key, model.modelName, httpClient,
-            model.endpointPath, mergeExtraJson(provider.extraJson, model.extraJson))
+            model.endpointPath, mergeExtraJson(provider.extraJson, model.extraJson),
+            usageRecorder = usageRecorder, identity = identity)
     }
 
     /** 生图出口：独立生图配置优先（含 NovelAI），否则回落到「模型分配」的生图模型。 */

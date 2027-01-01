@@ -121,7 +121,9 @@ class AgentLoop @Inject constructor(
         maxRounds: Int = MAX_ROUNDS,
         tokenBudget: Int = 0,
         foldOldToolResults: Boolean = true,
-        validateContext: suspend () -> Unit = {}
+        validateContext: suspend () -> Unit = {},
+        usagePurpose: TracePurpose? = null,
+        usageCallSite: String? = null
     ): Flow<AgentEvent> = flow {
         val resolved = clientFactory.get().forRole(modelRole)
         val main = object : Streamer {
@@ -159,6 +161,8 @@ class AgentLoop @Inject constructor(
                 validateContext = validateContext,
                 toolSystemPrompt = toolSystemPrompt,
                 keepToolsForAnswer = keepToolsForAnswer,
+                usagePurpose = usagePurpose,
+                usageCallSite = usageCallSite,
                 mainStreamer = main,
                 plannerStreamer = planner
             )
@@ -300,6 +304,8 @@ class AgentLoop @Inject constructor(
         validateContext: suspend () -> Unit = {},
         toolSystemPrompt: String? = null,
         keepToolsForAnswer: Boolean = true,
+        usagePurpose: TracePurpose? = null,
+        usageCallSite: String? = null,
         mainStreamer: Streamer,
         plannerStreamer: Streamer? = null
     ): Flow<AgentEvent> = flow {
@@ -370,9 +376,11 @@ class AgentLoop @Inject constructor(
             val roundId = UUID.randomUUID().toString()
             val trace = ApiTraceContext(
                 conversationId = conversationId,
-                purpose = if (usePlanner) TracePurpose.TOOL_PLANNER else TracePurpose.MAIN_ANSWER,
+                purpose = usagePurpose
+                    ?: if (usePlanner) TracePurpose.TOOL_PLANNER else TracePurpose.MAIN_ANSWER,
                 roundId = roundId,
-                callSite = if (usePlanner) "AgentLoop.planner" else "AgentLoop.main"
+                callSite = usageCallSite
+                    ?: if (usePlanner) "AgentLoop.planner" else "AgentLoop.main"
             )
             emit(AgentEvent.RoundStarted(roundId))
             val text = StringBuilder()

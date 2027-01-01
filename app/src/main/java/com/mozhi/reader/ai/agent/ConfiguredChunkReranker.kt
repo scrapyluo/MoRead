@@ -15,7 +15,12 @@ class ConfiguredChunkReranker @Inject constructor(private val factory: dagger.La
         if (candidates.size < 2) return candidates
         val client = factory.get().rerankerOrNull() ?: return candidates
         val trace = currentApiTrace()
-        return rerankWithBudget(query, candidates, rank = { q, docs -> client.rank(q, docs, trace) })
+        val context = (com.mozhi.reader.core.usage.ModelCallContext.fromTrace(trace)
+            ?: com.mozhi.reader.core.usage.ModelCallContext()).copy(
+            purpose = com.mozhi.reader.core.diag.trace.TracePurpose.RERANK,
+            callSite = "ConfiguredChunkReranker"
+        )
+        return rerankWithBudget(query, candidates, rank = { q, docs -> client.rank(q, docs, trace, context) })
     }
 }
 

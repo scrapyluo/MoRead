@@ -38,7 +38,13 @@ data class AiModelDraft(
     val type: AiModelType = AiModelType.CHAT,
     val chatApiFormat: String = "",
     val endpointPath: String = "",
-    val extraJson: String = "{}"
+    val extraJson: String = "{}",
+    /** 手动花费估算单价（每百万 token）；null = 未设置。 */
+    val inputPricePerMillion: Double? = null,
+    val outputPricePerMillion: Double? = null,
+    val cacheReadPricePerMillion: Double? = null,
+    val cacheWriteShortPricePerMillion: Double? = null,
+    val cacheWriteLongPricePerMillion: Double? = null
 )
 
 @Singleton
@@ -114,7 +120,12 @@ class AiProviderRepository @Inject constructor(
                             chatApiFormat = normalizeModelChatFormat(provider, draft),
                             endpointPath = normalizeEndpointPath(draft.endpointPath),
                             extraJson = draft.extraJson.ifBlank { "{}" },
-                            createdAt = now + index
+                            createdAt = now + index,
+                            inputPricePerMillion = draft.inputPricePerMillion,
+                            outputPricePerMillion = draft.outputPricePerMillion,
+                            cacheReadPricePerMillion = draft.cacheReadPricePerMillion,
+                            cacheWriteShortPricePerMillion = draft.cacheWriteShortPricePerMillion,
+                            cacheWriteLongPricePerMillion = draft.cacheWriteLongPricePerMillion
                         )
                     )
                 }
@@ -137,7 +148,12 @@ class AiProviderRepository @Inject constructor(
             chatApiFormat = normalizeModelChatFormat(provider, draft),
             endpointPath = normalizeEndpointPath(draft.endpointPath),
             extraJson = draft.extraJson.ifBlank { "{}" },
-            createdAt = existing?.createdAt ?: System.currentTimeMillis()
+            createdAt = existing?.createdAt ?: System.currentTimeMillis(),
+            inputPricePerMillion = draft.inputPricePerMillion,
+            outputPricePerMillion = draft.outputPricePerMillion,
+            cacheReadPricePerMillion = draft.cacheReadPricePerMillion,
+            cacheWriteShortPricePerMillion = draft.cacheWriteShortPricePerMillion,
+            cacheWriteLongPricePerMillion = draft.cacheWriteLongPricePerMillion
         )
         return if (existing == null) {
             providerDao.insertModel(entity)

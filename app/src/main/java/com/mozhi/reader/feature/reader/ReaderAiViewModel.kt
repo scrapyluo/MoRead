@@ -10,6 +10,7 @@ import com.mozhi.reader.ai.prompt.SelectionAiAction
 import com.mozhi.reader.ai.prompt.SelectionPrompts
 import com.mozhi.reader.core.database.entity.MessageEntity
 import com.mozhi.reader.core.database.entity.ModelRole
+import com.mozhi.reader.core.diag.trace.TracePurpose
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -37,13 +38,16 @@ data class ReaderAiUiState(
     /** Status line while a tool runs, e.g. "正在查询阅读进度…". */
     val toolStatus: String? = null,
     val executionSteps: List<AgentExecutionStep> = emptyList(),
+    /** 本会话按 roundId 归组的模型调用用量记录。 */
+    val usageByRound: Map<String, List<com.mozhi.reader.core.usage.ModelUsageRecord>> = emptyMap(),
     val error: String? = null
 )
 
 @HiltViewModel
 class ReaderAiViewModel @Inject constructor(
     private val chatRepository: AiChatRepository,
-    private val agentLoop: AgentLoop
+    private val agentLoop: AgentLoop,
+    private val modelUsageRepository: com.mozhi.reader.core.usage.ModelUsageRepository
 ) : ViewModel() {
 
     private val mutableState = MutableStateFlow(ReaderAiUiState())
@@ -52,6 +56,7 @@ class ReaderAiViewModel @Inject constructor(
     private var startedRequest: ReaderAiRequest? = null
     private var streamJob: Job? = null
     private var messagesJob: Job? = null
+    private var usageJob: Job? = null
 
     /** 流式正文真源；UI 快照按 显示帧节拍发布，避免逐 token 重组。 */
     private val streamBuffer = StringBuilder()
@@ -133,8 +138,10 @@ class ReaderAiViewModel @Inject constructor(
     fun reset() {
         streamJob?.cancel()
         messagesJob?.cancel()
+        usageJob?.cancel()
         streamJob = null
         messagesJob = null
+        usageJob = null
         startedRequest = null
         streamBuffer.setLength(0)
         mutableState.value = ReaderAiUiState()
@@ -142,6 +149,15 @@ class ReaderAiViewModel @Inject constructor(
 
     private fun observeMessages(conversationId: Long) {
         messagesJob?.cancel()
+        usageJob?.cancel()
+        usageJob = viewModelScope.launch {
+            modelUsageRepository.observeByConversation(conversationId).collect { records ->
+                val grouped = records.groupBy { it.roundId }
+                    .mapNotNull { (roundId, list) -> roundId?.let { it to list } }
+                    .toMap()
+                mutableState.value = mutableState.value.copy(usageByRound = grouped)
+            }
+        }
         messagesJob = viewModelScope.launch {
             chatRepository.observeMessages(conversationId).collect { messages ->
                 mutableState.value = mutableState.value.copy(
@@ -166,10 +182,23 @@ class ReaderAiViewModel @Inject constructor(
             streamBuffer.setLength(0)
             val ticker = launchStreamingTicker(::publishStreamingSnapshot)
             try {
+                val action = startedRequest?.action
                 agentLoop.run(
                     conversationId = conversationId,
                     tools = emptyList(),
-                    modelRole = if (startedRequest?.action == SelectionAiAction.TRANSLATE) ModelRole.TRANSLATION else ModelRole.CHEAP
+                    modelRole = if (action == SelectionAiAction.TRANSLATE) ModelRole.TRANSLATION else ModelRole.CHEAP,
+                    usagePurpose = when (action) {
+                        SelectionAiAction.TRANSLATE -> TracePurpose.SELECTION_TRANSLATE
+                        SelectionAiAction.ASK -> TracePurpose.SELECTION_ASK
+                        SelectionAiAction.ANALYZE -> TracePurpose.SELECTION_ANALYZE
+                        else -> null
+                    },
+                    usageCallSite = when (action) {
+                        SelectionAiAction.TRANSLATE -> "Selection.translate"
+                        SelectionAiAction.ASK -> "Selection.ask"
+                        SelectionAiAction.ANALYZE -> "Selection.analyze"
+                        else -> null
+                    }
                 ).collect { event ->
                     when (event) {
                         is AgentEvent.Text -> {

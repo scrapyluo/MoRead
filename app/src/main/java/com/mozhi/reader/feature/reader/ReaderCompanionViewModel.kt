@@ -92,6 +92,7 @@ class ReaderCompanionViewModel @Inject constructor(
     private val generationTracker: CompanionGenerationTracker,
     private val genUiRuntimeAssets: com.mozhi.reader.ai.genui.runtime.GenUiRuntimeAssets,
     private val traceStore: SessionTraceStore,
+    private val modelUsageRepository: com.mozhi.reader.core.usage.ModelUsageRepository,
     @ApplicationScope private val applicationScope: CoroutineScope
 ) : ViewModel() {
 
@@ -298,13 +299,28 @@ class ReaderCompanionViewModel @Inject constructor(
         settingsRepository.companionAutonomySettings
     ) { multiBubble, autonomy -> CompanionToggles(multiBubble, autonomy) }
 
+    /** 当前会话的用量记录，按 roundId 归组；记录写入是异步的，Room Flow 会自动补齐。 */
+    private val usageByRound = session
+        .map { it.conversationId }
+        .distinctUntilChanged()
+        .flatMapLatest { id ->
+            if (id == null) kotlinx.coroutines.flow.flowOf(emptyList())
+            else modelUsageRepository.observeByConversation(id)
+        }
+        .map { records ->
+            records.groupBy { it.roundId }.mapNotNull { (roundId, list) ->
+                roundId?.let { it to list }
+            }.toMap()
+        }
+
     val uiState = combine(
         activePersona,
         session,
         embeddingProgress,
         settingsRepository.companionSpoilerProtectionEnabled,
         settingsRepository.settings,
-        toggles
+        toggles,
+        usageByRound
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val (personas, active) = values[0] as Pair<List<PersonaEntity>, PersonaEntity?>
@@ -313,6 +329,7 @@ class ReaderCompanionViewModel @Inject constructor(
         val spoilerProtectionEnabled = values[3] as Boolean
         val readerSettings = values[4] as ReaderSettings
         val toggles = values[5] as CompanionToggles
+        val usage = values[6] as Map<String, List<com.mozhi.reader.core.usage.ModelUsageRecord>>
         val appearance = active?.chatAppearance() ?: PersonaChatAppearance.DEFAULT
         CompanionChatUiState(
             personas = personas,
@@ -332,6 +349,7 @@ class ReaderCompanionViewModel @Inject constructor(
             isStreaming = session.isStreaming,
             toolStatus = session.toolStatus,
             executionSteps = session.executionSteps,
+            usageByRound = usage,
             embeddingProgress = embedding,
             spoilerProtectionEnabled = spoilerProtectionEnabled,
             suggestions = session.suggestions,

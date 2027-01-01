@@ -33,7 +33,9 @@ fun paragraphKey(text: String): String = MessageDigest.getInstance("SHA-256")
 @Serializable
 data class ParagraphTranslation(val start: Int, val end: Int, val sourceKey: String, val chinese: String, val hidden: Boolean = false,
     /** 译文语言（[TranslationTarget.code]）；空 = 旧缓存，当时只译成简体中文。字段名 chinese 为兼容旧缓存保留。 */
-    val target: String = "") {
+    val target: String = "",
+    /** 用量账本关联键：该段译文对应的模型调用（各分块共享）。旧缓存为空串。 */
+    val usageKey: String = "") {
     val targetCode: String get() = target.ifBlank { TranslationTarget.ZH_HANS.code }
     fun matches(body: String): Boolean = start >= 0 && end in (start + 1)..body.length &&
         sourceKey == paragraphKey(body.substring(start, end))

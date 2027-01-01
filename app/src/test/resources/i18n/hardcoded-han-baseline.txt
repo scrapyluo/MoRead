@@ -152,10 +152,10 @@ feature/review/ReviewExporter.kt	11
 feature/review/ReviewOptionsMenu.kt	25
 feature/review/ReviewTemplateEditor.kt	24
 feature/review/ReviewTypography.kt	5
-feature/settings/AiServiceScreen.kt	55
+feature/settings/AiServiceScreen.kt	58
 feature/settings/AiSettingsComponents.kt	10
 feature/settings/AnnotationPromptSettingsScreen.kt	9
-feature/settings/ApiLogScreen.kt	31
+feature/settings/ApiLogScreen.kt	34
 feature/settings/AppUpdateUi.kt	17
 feature/settings/AppUpdateViewModel.kt	1
 feature/settings/BackupSettingsScreen.kt	31
@@ -180,6 +180,8 @@ feature/settings/SettingsViewModel.kt	2
 feature/settings/SpeechCacheScreen.kt	25
 feature/settings/SpeechCacheViewModel.kt	4
 feature/settings/StorageDistributionChart.kt	11
+feature/settings/TraceScreen.kt	50
+feature/settings/TraceViewModel.kt	22
 feature/settings/TtsSettingsScreen.kt	56
 feature/settings/TtsSettingsViewModel.kt	12
 feature/settings/TtsVoiceLibraryScreen.kt	77

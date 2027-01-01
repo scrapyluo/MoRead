@@ -42,7 +42,14 @@ class BookEmbeddingPipeline @Inject constructor(
             chapters = chapters,
             readText = { chapter -> libraryRepository.readChapterText(bookId, chapter) },
             embed = { texts ->
-                resolved.client.embed(texts).also {
+                resolved.client.embed(
+                    texts,
+                    null,
+                    com.mozhi.reader.core.usage.ModelCallContext(
+                        purpose = com.mozhi.reader.core.diag.trace.TracePurpose.EMBEDDING,
+                        callSite = "BookEmbeddingPipeline"
+                    )
+                ).also {
                     if (libraryRepository.getBook(bookId)?.removedAt != 0L) {
                         throw kotlinx.coroutines.CancellationException("Book content removed")
                     }

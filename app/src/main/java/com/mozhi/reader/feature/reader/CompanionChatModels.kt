@@ -86,6 +86,8 @@ data class CompanionChatUiState(
     /** Status line while a tool runs, e.g. "正在检索书中原文…". */
     val toolStatus: String? = null,
     val executionSteps: List<AgentExecutionStep> = emptyList(),
+    /** 本会话按 roundId 归组的模型调用用量记录（每轮工具调用/回答各自一条）。 */
+    val usageByRound: Map<String, List<com.mozhi.reader.core.usage.ModelUsageRecord>> = emptyMap(),
     val embeddingProgress: BookEmbeddingProgress? = null,
     /** Default-on guard that limits book tools to the user's current reading position. */
     val spoilerProtectionEnabled: Boolean = true,

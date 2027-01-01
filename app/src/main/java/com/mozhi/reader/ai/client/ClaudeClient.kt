@@ -1,6 +1,10 @@
 package com.mozhi.reader.ai.client
 
 import com.mozhi.reader.core.diag.trace.ApiTraceContext
+import com.mozhi.reader.core.usage.ModelCallContext
+import com.mozhi.reader.core.usage.ModelIdentity
+import com.mozhi.reader.core.usage.ModelUsageKind
+import com.mozhi.reader.core.usage.ModelUsageRecorder
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -33,7 +37,9 @@ class ClaudeClient(
     private val apiKey: String,
     private val model: String,
     httpClient: OkHttpClient,
-    endpointPath: String = ""
+    endpointPath: String = "",
+    private val usageRecorder: ModelUsageRecorder? = null,
+    private val identity: ModelIdentity? = null
 ) : ChatApiClient {
 
     private val base = normalizeBase(baseUrl, "/v1")
@@ -57,8 +63,10 @@ class ClaudeClient(
         messages: List<ChatMessage>,
         tools: List<ToolSpec>,
         options: ChatOptions
-    ): Flow<ChatDelta> =
-        callbackFlow {
+    ): Flow<ChatDelta> {
+        val startedAt = System.nanoTime()
+        val meta = ResponseMetaAccumulator()
+        val upstream = callbackFlow {
             var accumulator = ClaudeStreamAccumulator()
             var source: EventSource? = null
             var generation = 0
@@ -82,6 +90,10 @@ class ClaudeClient(
                 val newSource = EventSources.createFactory(streamingClient).newEventSource(
                     request,
                     object : EventSourceListener() {
+                        override fun onOpen(eventSource: EventSource, response: Response) {
+                            if (currentGeneration == generation) meta.acceptHeaders(response.headers)
+                        }
+
                         override fun onEvent(
                             eventSource: EventSource,
                             id: String?,
@@ -89,7 +101,9 @@ class ClaudeClient(
                             data: String
                         ) {
                             if (currentGeneration != generation) return
-                            parseChatUsage(data, ApiDialect.CLAUDE)?.let { trySend(it) }
+                            val parsed = parseChatUsageEvent(data, ApiDialect.CLAUDE)
+                            meta.accept(parsed)
+                            parsed?.usage?.let { trySend(it) }
                             when (type) {
                                 "message_stop" -> finish(currentGeneration)
                                 "error" -> close(
@@ -125,20 +139,50 @@ class ClaudeClient(
             start(forceAdaptive = false)
             awaitClose { source?.cancel() }
         }
+        return upstream.reportingUsage(
+            recorder = usageRecorder,
+            identity = identity,
+            context = ModelCallContext.resolve(options.trace, options.callContext),
+            messages = messages,
+            effectiveModel = effectiveModelOf(options, model),
+            requestParamsJson = requestParamsJson(options, streaming = true),
+            meta = meta,
+            startedAtNanos = startedAt
+        )
+    }
 
     override suspend fun chat(messages: List<ChatMessage>, options: ChatOptions): String {
+        val startedAt = System.nanoTime()
+        var headers: okhttp3.Headers? = null
         val body = try {
-            execute(plainClient, buildRequest(messages, emptyList(), options, stream = false))
+            execute(
+                plainClient,
+                buildRequest(messages, emptyList(), options, stream = false)
+            ) { headers = it }
         } catch (error: AiClientException.Http) {
             if (isAdaptiveThinkingRequired(error, options)) {
                 execute(
                     plainClient,
                     buildRequest(messages, emptyList(), options, stream = false, forceAdaptive = true)
-                )
+                ) { headers = it }
             } else {
                 throw error
             }
         }
+        val durationMs = (System.nanoTime() - startedAt) / 1_000_000
+        val parsed = parseUsageResponse(body, ApiDialect.CLAUDE, headers)
+        recordCompletedCall(
+            recorder = usageRecorder,
+            identity = identity,
+            context = ModelCallContext.resolve(options.trace, options.callContext),
+            kind = ModelUsageKind.CHAT,
+            effectiveModel = effectiveModelOf(options, model),
+            breakdown = parsed.breakdown,
+            meta = parsed.meta,
+            prompt = PromptSummarizer.fromMessages(messages),
+            durationMs = durationMs,
+            requestParamsJson = requestParamsJson(options, streaming = false)
+        )
         val response = AiJson.decodeFromString(MessagesResponse.serializer(), body)
         return response.content
             .filter { it.type == "text" }

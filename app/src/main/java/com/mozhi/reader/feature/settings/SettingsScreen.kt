@@ -1,5 +1,6 @@
 package com.mozhi.reader.feature.settings
 
+import androidx.compose.material.icons.outlined.BarChart
 import com.mozhi.reader.ui.components.MoReadChoice
 import com.mozhi.reader.ui.components.MoReadChoiceDialog
 import com.mozhi.reader.ui.components.MoReadChoiceRow
@@ -137,7 +138,8 @@ fun SettingsScreen(
     onOpenDictionaries: () -> Unit = {},
     onOpenVocabulary: () -> Unit = {},
     onOpenReadingReview: () -> Unit = {},
-    onOpenLanguage: () -> Unit = onOpenDictionaries
+    onOpenLanguage: () -> Unit = onOpenDictionaries,
+    onOpenUsageLog: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     MoReadRootPage(title = stringResource(R.string.nav_settings), contentPadding = contentPadding) {
@@ -179,6 +181,13 @@ fun SettingsScreen(
                     title = stringResource(R.string.settings_companion),
                     subtitle = stringResource(R.string.settings_companion_summary),
                     onClick = onOpenAi
+                )
+                MoReadRowDivider()
+                MoReadRow(
+                    icon = Icons.Outlined.BarChart,
+                    title = stringResource(R.string.settings_usage_log),
+                    subtitle = stringResource(R.string.settings_usage_log_summary),
+                    onClick = onOpenUsageLog
                 )
             }
         }

@@ -400,14 +400,23 @@ fun CompanionChatPane(
                                     palette = palette,
                                     onRetry = companionViewModel::retryEmbedding
                                 )
-                                is ChatEntry.Process -> CompanionProcessCard(
-                                    steps = entry.steps,
-                                    reasoning = entry.reasoning,
-                                    palette = palette,
-                                    isLive = entry.isLive,
-                                    stateKey = entry.key,
-                                    onUserToggle = scrollState::pauseFollowing
-                                )
+                                is ChatEntry.Process -> {
+                                    val roundRecords = state.usageByRound[entry.id].orEmpty()
+                                    CompanionProcessCard(
+                                        steps = entry.steps,
+                                        reasoning = entry.reasoning,
+                                        palette = palette,
+                                        isLive = entry.isLive,
+                                        stateKey = entry.key,
+                                        onUserToggle = scrollState::pauseFollowing,
+                                        usage = roundRecords.filter {
+                                            it.kind == com.mozhi.reader.core.usage.ModelUsageKind.CHAT
+                                        },
+                                        nestedUsage = roundRecords.filter {
+                                            it.kind != com.mozhi.reader.core.usage.ModelUsageKind.CHAT
+                                        }
+                                    )
+                                }
                                 is ChatEntry.Bubble -> CompanionChatBubble(
                                     entry = entry,
                                     palette = palette,
@@ -447,7 +456,11 @@ fun CompanionChatPane(
                                     onRegenerateVoice = {
                                         companionViewModel.regenerateVoiceClip(entry.key, entry.part.text)
                                     },
-                                    onPlayVoice = mediaViewModel::playCachedSpeech
+                                    onPlayVoice = mediaViewModel::playCachedSpeech,
+                                    usage = entry.message?.clientRoundId
+                                        ?.let { state.usageByRound[it] }
+                                        ?.filter { it.kind == com.mozhi.reader.core.usage.ModelUsageKind.CHAT }
+                                        .orEmpty()
                                 )
                                 is ChatEntry.Chart -> CompanionChartCard(entry.spec, palette)
                                 is ChatEntry.Document -> CompanionDocumentCard(entry.spec, palette)

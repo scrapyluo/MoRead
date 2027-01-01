@@ -298,7 +298,8 @@ fun MoReadApp(
                         onOpenDictionaries = { navController.navigate("settings-dictionaries") },
                         onOpenVocabulary = { navController.navigate("settings-vocabulary") },
                         onOpenLanguage = { navController.navigate("settings-language") },
-                        onOpenReadingReview = { navController.navigate("settings-review") }
+                        onOpenReadingReview = { navController.navigate("settings-review") },
+                        onOpenUsageLog = { navController.navigate("usage-log") }
                     )
                 }
                 settingsComposable("settings-review", navController) {
@@ -485,6 +486,9 @@ fun MoReadApp(
                 }
                 settingsComposable("api-traces", navController) {
                     TraceScreen(onBack = navController::popBackStack)
+                }
+                settingsComposable("usage-log", navController) {
+                    com.mozhi.reader.feature.settings.UsageLogScreen(onBack = navController::popBackStack)
                 }
                 pushComposable("shelf-groups") {
                     ShelfGroupScreen(onBack = navController::popBackStack)

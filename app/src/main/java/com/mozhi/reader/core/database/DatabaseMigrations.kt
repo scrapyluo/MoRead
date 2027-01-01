@@ -796,6 +796,65 @@ object DatabaseMigrations {
         }
     }
 
+    /** 模型用量账本（仅元数据）与模型价格列。 */
+    val Migration35To36 = object : Migration(35, 36) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("""
+                CREATE TABLE IF NOT EXISTS `model_usage_records` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    `callId` TEXT NOT NULL,
+                    `conversationId` INTEGER,
+                    `roundId` TEXT,
+                    `correlationId` TEXT,
+                    `purpose` TEXT,
+                    `callSite` TEXT,
+                    `role` TEXT,
+                    `kind` TEXT NOT NULL,
+                    `providerId` INTEGER,
+                    `providerName` TEXT NOT NULL,
+                    `adapter` TEXT NOT NULL,
+                    `apiKeyAlias` TEXT,
+                    `modelId` INTEGER,
+                    `modelName` TEXT NOT NULL,
+                    `responseModel` TEXT,
+                    `dialect` TEXT NOT NULL,
+                    `inputTokens` INTEGER,
+                    `outputTokens` INTEGER,
+                    `cacheReadTokens` INTEGER,
+                    `cacheWriteTokens` INTEGER,
+                    `cacheWriteShortTokens` INTEGER,
+                    `cacheWriteLongTokens` INTEGER,
+                    `reasoningTokens` INTEGER,
+                    `totalTokens` INTEGER,
+                    `rawUsageJson` TEXT,
+                    `promptPreview` TEXT,
+                    `systemPromptChars` INTEGER,
+                    `userPromptChars` INTEGER,
+                    `streaming` INTEGER NOT NULL,
+                    `durationMs` INTEGER,
+                    `ttftMs` INTEGER,
+                    `finishReason` TEXT,
+                    `responseId` TEXT,
+                    `requestId` TEXT,
+                    `requestParamsJson` TEXT,
+                    `usageMissing` INTEGER NOT NULL,
+                    `incomplete` INTEGER NOT NULL,
+                    `error` TEXT
+                )
+            """.trimIndent())
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_model_usage_records_roundId` ON `model_usage_records` (`roundId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_model_usage_records_conversationId` ON `model_usage_records` (`conversationId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_model_usage_records_correlationId` ON `model_usage_records` (`correlationId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_model_usage_records_createdAt` ON `model_usage_records` (`createdAt`)")
+            db.execSQL("ALTER TABLE `ai_models` ADD COLUMN `inputPricePerMillion` REAL")
+            db.execSQL("ALTER TABLE `ai_models` ADD COLUMN `outputPricePerMillion` REAL")
+            db.execSQL("ALTER TABLE `ai_models` ADD COLUMN `cacheReadPricePerMillion` REAL")
+            db.execSQL("ALTER TABLE `ai_models` ADD COLUMN `cacheWriteShortPricePerMillion` REAL")
+            db.execSQL("ALTER TABLE `ai_models` ADD COLUMN `cacheWriteLongPricePerMillion` REAL")
+        }
+    }
+
     /** 人物档案：逐人落库的断点与缓存，删书级联清理。 */
     val Migration34To35 = object : Migration(34, 35) {
         override fun migrate(db: SupportSQLiteDatabase) {

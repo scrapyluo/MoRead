@@ -1,5 +1,6 @@
 package com.mozhi.reader.feature.settings
 
+import kotlinx.coroutines.flow.StateFlow
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -13,6 +14,7 @@ import com.mozhi.reader.ai.provider.ModelCatalogResult
 import com.mozhi.reader.ai.provider.ProviderConnectionTester
 import com.mozhi.reader.core.database.entity.AiModelEntity
 import com.mozhi.reader.core.database.entity.AiProviderEntity
+import com.mozhi.reader.core.datastore.ReaderSettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -55,8 +57,13 @@ class ProviderDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val providerRepository: AiProviderRepository,
     private val connectionTester: ProviderConnectionTester,
-    private val catalogFetcher: ModelCatalogFetcher
+    private val catalogFetcher: ModelCatalogFetcher,
+    private val settingsRepository: ReaderSettingsRepository
 ) : ViewModel() {
+    /** 手动价格表货币（USD/CNY），用于模型价格编辑区的单位显示。 */
+    val priceCurrency: StateFlow<String> = settingsRepository.usagePriceCurrency.stateIn(
+        viewModelScope, SharingStarted.Eagerly, "USD"
+    )
 
     /** 新建保存成功后就地切换为编辑模式，方便接着添加模型。 */
     private val providerId = MutableStateFlow(

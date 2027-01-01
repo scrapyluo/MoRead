@@ -79,7 +79,11 @@ internal fun LibraryChatConversation(
                                     onDelete = { scroll.pauseFollowing(); entry.message?.let(onDelete) },
                                     onReroll = { scroll.requestFollowLatest(); entry.message?.let(onReroll) },
                                     onBranch = { entry.message?.let(onBranch) },
-                                    libraryFootnotes = { footnotes -> libraryFootnoteDisplays(footnotes, session.scopes, onLocate) }
+                                    libraryFootnotes = { footnotes -> libraryFootnoteDisplays(footnotes, session.scopes, onLocate) },
+                                    usage = entry.message?.clientRoundId
+                                        ?.let { messages.usageByRound[it] }
+                                        ?.filter { it.kind == com.mozhi.reader.core.usage.ModelUsageKind.CHAT }
+                                        .orEmpty()
                                 )
                             }
                             is ChatEntry.Chart -> CompanionChartCard(entry.spec, palette)

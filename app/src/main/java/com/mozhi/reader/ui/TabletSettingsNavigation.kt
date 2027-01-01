@@ -43,6 +43,7 @@ internal enum class SettingsDestination(
     VOCABULARY("settings-vocabulary", R.string.settings_vocabulary, Icons.Outlined.Bookmarks, R.string.settings_section_reading),
     SERVICES("ai-services", R.string.settings_ai_services, Icons.Outlined.Hub, R.string.settings_section_ai),
     COMPANION("settings-ai", R.string.settings_companion, Icons.Outlined.AutoAwesome, R.string.settings_section_ai),
+    USAGE_LOG("usage-log", R.string.settings_usage_log, Icons.Outlined.BarChart, R.string.settings_section_ai),
     BACKUP("backup-settings", R.string.settings_backup, Icons.Outlined.CloudSync, R.string.settings_group_data_app),
     STORAGE("settings-data", R.string.settings_storage, Icons.Outlined.Storage, R.string.settings_group_data_app),
     ABOUT("settings-about", R.string.settings_about, Icons.Outlined.Info, R.string.settings_group_data_app)
@@ -58,6 +59,7 @@ internal fun settingsDestination(route: String?): SettingsDestination? = when (r
     "settings-ai", "annotation-limits", "annotation-prompts", "web-search-settings",
     "image-gen-settings", "global-presets", "user-masks",
     "settings-chat-display", "settings-proactive", "settings-memory" -> SettingsDestination.COMPANION
+    "usage-log" -> SettingsDestination.USAGE_LOG
     "backup-settings" -> SettingsDestination.BACKUP
     "settings-data" -> SettingsDestination.STORAGE
     "settings-about", "api-log" -> SettingsDestination.ABOUT

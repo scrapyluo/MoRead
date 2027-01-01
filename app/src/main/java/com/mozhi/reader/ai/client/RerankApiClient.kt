@@ -1,6 +1,13 @@
 package com.mozhi.reader.ai.client
 
 import com.mozhi.reader.core.diag.trace.ApiTraceContext
+import com.mozhi.reader.core.usage.ModelCallContext
+import com.mozhi.reader.core.usage.ModelIdentity
+import com.mozhi.reader.core.usage.ModelUsageKind
+import com.mozhi.reader.core.usage.ModelUsageRecorder
+import com.mozhi.reader.core.usage.ResponseMeta
+import com.mozhi.reader.core.usage.UsageBreakdownParser
+import com.mozhi.reader.core.usage.UsageEnvelope
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -21,14 +28,21 @@ class RerankApiClient(
     private val model: String,
     httpClient: OkHttpClient,
     endpointPath: String = "",
-    extraJson: String = "{}"
+    extraJson: String = "{}",
+    private val usageRecorder: ModelUsageRecorder? = null,
+    private val identity: ModelIdentity? = null
 ) {
     private val url = "${normalizeBase(baseUrl)}/${endpointPath.ifBlank { "/rerank" }.trimStart('/')}"
     private val client = httpClient.newBuilder().callTimeout(5, TimeUnit.SECONDS)
         .retryOnConnectionFailure(false).build()
     private val overrides = RequestOverrides.parse(extraJson)
 
-    suspend fun rank(query: String, documents: List<String>, trace: ApiTraceContext? = null): List<Int> {
+    suspend fun rank(
+        query: String,
+        documents: List<String>,
+        trace: ApiTraceContext? = null,
+        callContext: ModelCallContext? = null
+    ): List<Int> {
         require(query.isNotBlank() && query.length <= 512)
         require(documents.size in 2..24 && documents.all { it.isNotBlank() && it.length <= 800 })
         require(documents.sumOf(String::length) <= 12_000)
@@ -47,7 +61,32 @@ class RerankApiClient(
             .apply { overrides.headers.forEach { (key, value) -> header(key, value) } }
             .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
             .withTrace(trace)
-        return parseRanking(execute(client, request), documents.size)
+        val startedAt = System.nanoTime()
+        var headers: okhttp3.Headers? = null
+        val body = execute(client, request) { headers = it }
+        val durationMs = (System.nanoTime() - startedAt) / 1_000_000
+        val root = runCatching { AiJson.parseToJsonElement(body) as? JsonObject }.getOrNull()
+        val breakdown = root?.let(UsageEnvelope::usage)?.let {
+            UsageBreakdownParser.parse(it, inclusiveInput = true)
+        }
+        recordCompletedCall(
+            recorder = usageRecorder,
+            identity = identity,
+            context = ModelCallContext.resolve(trace, callContext),
+            kind = ModelUsageKind.RERANK,
+            effectiveModel = model,
+            breakdown = breakdown,
+            meta = ResponseMeta(
+                responseModel = root?.let(UsageEnvelope::responseModel),
+                responseId = root?.let(UsageEnvelope::responseId),
+                finishReason = root?.let(UsageEnvelope::finishReason),
+                requestId = headers?.let(::requestIdOf)
+            ),
+            prompt = PromptSummarizer.fromRerank(query, documents),
+            durationMs = durationMs,
+            requestParamsJson = null
+        )
+        return parseRanking(body, documents.size)
     }
 
     internal companion object {

@@ -47,7 +47,14 @@ data class ReaderUiState(
     val errorMessage: String? = null
 )
 
-data class ReaderTranslationState(val busy: Boolean = false, val done: Int = 0, val total: Int = 0, val message: String? = null)
+data class ReaderTranslationState(
+    val busy: Boolean = false,
+    val done: Int = 0,
+    val total: Int = 0,
+    val message: String? = null,
+    /** 本次批量翻译已完成的段落用量关联键（用于对话框汇总展示）。 */
+    val usageKeys: List<String> = emptyList()
+)
 
 data class ReaderAnnotationNotice(val result: ProactiveAnnotationBatchResult, val message: String)
 

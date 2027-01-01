@@ -310,7 +310,9 @@ internal fun CompanionChatBubble(
     readOnlyActions: Boolean = false,
     footer: (@Composable () -> Unit)? = null,
     /** 书库伴读用自己的引用格式与来源解析；书内伴读留空。 */
-    libraryFootnotes: (@Composable (List<Footnote>) -> List<FootnoteDisplay>)? = null
+    libraryFootnotes: (@Composable (List<Footnote>) -> List<FootnoteDisplay>)? = null,
+    /** 该轮回答的用量记录（按 roundId 关联）；空则不显示用量行。 */
+    usage: List<com.mozhi.reader.core.usage.ModelUsageRecord> = emptyList()
 ) {
     val fromUser = entry.fromUser
     val message = entry.message
@@ -318,7 +320,6 @@ internal fun CompanionChatBubble(
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val style = chatBubbleStyleFor(appearance, fromUser, palette)
-    val showTokenUsage = LocalShowCompanionTokenUsage.current
     val meta: @Composable () -> Unit = {
         AnimatedVisibility(visible = showActions, enter = fadeIn(), exit = fadeOut()) {
             if (readOnlyActions) {
@@ -345,11 +346,10 @@ internal fun CompanionChatBubble(
                 onDelete = onDelete
             )
         }
-        if (showTokenUsage && !fromUser && message != null && entry.isLastMessagePart) {
-            Text(
-                text = companionTokenUsageLabel(message),
-                style = MaterialTheme.typography.labelSmall,
-                color = palette.muted,
+        if (!fromUser && message != null && entry.isLastMessagePart && usage.isNotEmpty()) {
+            UsageLine(
+                records = usage,
+                context = com.mozhi.reader.core.datastore.UsageDisplayContext.ANSWER,
                 modifier = Modifier.padding(top = 4.dp, start = 4.dp, end = 4.dp)
             )
         }

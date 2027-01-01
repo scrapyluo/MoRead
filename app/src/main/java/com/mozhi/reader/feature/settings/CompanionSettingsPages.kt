@@ -1,6 +1,10 @@
 package com.mozhi.reader.feature.settings
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Bolt
@@ -22,16 +26,23 @@ import androidx.compose.material.icons.outlined.UnfoldMore
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Notes
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mozhi.reader.R
 import com.mozhi.reader.core.datastore.CompanionProcessMode
 import com.mozhi.reader.core.datastore.GenUiLevel
 import com.mozhi.reader.core.datastore.GenUiStyleFreedom
+import com.mozhi.reader.core.datastore.UsageDisplayContext
+import com.mozhi.reader.core.datastore.UsageDisplayField
+import com.mozhi.reader.core.datastore.UsageFieldSelection
 import androidx.compose.material.icons.outlined.Widgets
 import com.mozhi.reader.ui.components.MoReadBlock
 import com.mozhi.reader.ui.components.MoReadRow
@@ -230,15 +241,10 @@ fun ChatDisplaySettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel) 
                     checked = state.multiBubbleEnabled,
                     onCheckedChange = viewModel::setMultiBubble
                 )
-                MoReadRowDivider()
-                MoReadSwitchRow(
-                    icon = Icons.Outlined.Visibility,
-                    title = stringResource(R.string.settings_token_usage),
-                    subtitle = stringResource(R.string.settings_token_usage_summary),
-                    checked = state.companionTokenUsageEnabled,
-                    onCheckedChange = viewModel::setCompanionTokenUsage
-                )
             }
+        }
+        item {
+            UsageDisplaySection(viewModel)
         }
         item {
             val cost = state.cost
@@ -452,4 +458,78 @@ internal fun memorySummary(state: SettingsUiState): String = when {
     !state.memory.longTermEnabled -> stringResource(R.string.settings_memory_off)
     state.memory.crossBookEnabled -> stringResource(R.string.settings_memory_cross_book)
     else -> stringResource(R.string.settings_memory_on)
+}
+
+/** 用量显示：货币 + 按场景勾选 模型 / 花费 / token 明细。 */
+@Composable
+private fun UsageDisplaySection(viewModel: SettingsViewModel) {
+    val settings by viewModel.usageDisplaySettings.collectAsStateWithLifecycle()
+    val currency by viewModel.usagePriceCurrency.collectAsStateWithLifecycle()
+    MoReadSection(
+        title = stringResource(R.string.usage_display_title),
+        icon = Icons.Outlined.Visibility,
+        tone = SemanticSlot.AI,
+        footer = stringResource(R.string.usage_display_footer)
+    ) {
+        MoReadBlock(title = stringResource(R.string.usage_display_currency)) {
+            Column {
+                val usdLabel = stringResource(R.string.usage_currency_usd)
+                val cnyLabel = stringResource(R.string.usage_currency_cny)
+                MoReadSegmented(
+                    options = listOf("USD", "CNY"),
+                    selected = currency,
+                    onSelect = { viewModel.setUsagePriceCurrency(it) },
+                    label = { if (it == "CNY") cnyLabel else usdLabel }
+                )
+            }
+        }
+        UsageDisplayContext.entries.forEach { context ->
+            MoReadRowDivider()
+            UsageContextRow(context, settings.selectionFor(context)) { field, enabled ->
+                viewModel.setUsageDisplaySettings(settings.withField(context, field, enabled))
+            }
+        }
+    }
+}
+
+@Composable
+private fun UsageContextRow(
+    context: UsageDisplayContext,
+    selection: UsageFieldSelection,
+    onToggle: (UsageDisplayField, Boolean) -> Unit
+) {
+    Column(
+        Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(usageContextLabel(context), style = MaterialTheme.typography.bodyLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            UsageDisplayField.entries.forEach { field ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.clickable { onToggle(field, !selection.shows(field)) }
+                ) {
+                    Checkbox(checked = selection.shows(field), onCheckedChange = { onToggle(field, it) })
+                    Text(usageFieldLabel(field), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun usageContextLabel(context: UsageDisplayContext): String = when (context) {
+    UsageDisplayContext.TOOL_CALL -> stringResource(R.string.usage_context_tool_call)
+    UsageDisplayContext.ANSWER -> stringResource(R.string.usage_context_answer)
+    UsageDisplayContext.TRANSLATE -> stringResource(R.string.usage_context_translate)
+    UsageDisplayContext.ASK -> stringResource(R.string.usage_context_ask)
+    UsageDisplayContext.ANALYZE -> stringResource(R.string.usage_context_analyze)
+    UsageDisplayContext.PARAGRAPH -> stringResource(R.string.usage_context_paragraph)
+}
+
+@Composable
+private fun usageFieldLabel(field: UsageDisplayField): String = when (field) {
+    UsageDisplayField.MODEL -> stringResource(R.string.usage_field_model)
+    UsageDisplayField.COST -> stringResource(R.string.usage_field_cost)
+    UsageDisplayField.TOKENS -> stringResource(R.string.usage_field_tokens)
 }

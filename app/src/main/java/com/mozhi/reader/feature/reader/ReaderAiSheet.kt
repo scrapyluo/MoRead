@@ -1,5 +1,6 @@
 package com.mozhi.reader.feature.reader
 
+import com.mozhi.reader.ai.prompt.SelectionAiAction
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -131,7 +132,16 @@ fun ReaderAiSheet(
                             text = item.message.content,
                             palette = palette,
                             streaming = false,
-                            onCopy = { onCopy(item.message.content) }
+                            onCopy = { onCopy(item.message.content) },
+                            usage = item.message.clientRoundId
+                                ?.let { state.usageByRound[it] }
+                                ?.filter { it.kind == com.mozhi.reader.core.usage.ModelUsageKind.CHAT }
+                                .orEmpty(),
+                            usageContext = when (request.action) {
+                                SelectionAiAction.TRANSLATE -> com.mozhi.reader.core.datastore.UsageDisplayContext.TRANSLATE
+                                SelectionAiAction.ASK -> com.mozhi.reader.core.datastore.UsageDisplayContext.ASK
+                                SelectionAiAction.ANALYZE -> com.mozhi.reader.core.datastore.UsageDisplayContext.ANALYZE
+                            }
                         )
                     }
                     is CompanionTimelineItem.Process -> CompanionProcessCard(
@@ -231,7 +241,10 @@ private fun AssistantBubble(
     text: String,
     palette: ReaderPalette,
     streaming: Boolean,
-    onCopy: (() -> Unit)?
+    onCopy: (() -> Unit)?,
+    usage: List<com.mozhi.reader.core.usage.ModelUsageRecord> = emptyList(),
+    usageContext: com.mozhi.reader.core.datastore.UsageDisplayContext =
+        com.mozhi.reader.core.datastore.UsageDisplayContext.TRANSLATE
 ) {
     Column(
         modifier = Modifier
@@ -253,6 +266,13 @@ private fun AssistantBubble(
                 text = "点按复制",
                 style = MaterialTheme.typography.labelSmall,
                 color = palette.muted.copy(alpha = 0.7f),
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
+        if (!streaming && usage.isNotEmpty()) {
+            UsageLine(
+                records = usage,
+                context = usageContext,
                 modifier = Modifier.padding(top = 4.dp)
             )
         }

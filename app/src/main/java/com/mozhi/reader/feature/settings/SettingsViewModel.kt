@@ -249,6 +249,25 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { readerSettingsRepository.setCompanionOrbVisible(visible) }
     }
 
+    /** 用量展示字段矩阵；独立成流，同 [genUiSettings]。 */
+    val usageDisplaySettings: StateFlow<com.mozhi.reader.core.datastore.UsageDisplaySettings> =
+        readerSettingsRepository.usageDisplaySettings.stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            com.mozhi.reader.core.datastore.UsageDisplaySettings()
+        )
+
+    fun setUsageDisplaySettings(value: com.mozhi.reader.core.datastore.UsageDisplaySettings) {
+        viewModelScope.launch { readerSettingsRepository.setUsageDisplaySettings(value) }
+    }
+
+    val usagePriceCurrency: StateFlow<String> =
+        readerSettingsRepository.usagePriceCurrency.stateIn(viewModelScope, SharingStarted.Eagerly, "USD")
+
+    fun setUsagePriceCurrency(value: String) {
+        viewModelScope.launch { readerSettingsRepository.setUsagePriceCurrency(value) }
+    }
+
     fun assignModel(role: ModelRole, modelId: Long?) {
         viewModelScope.launch {
             runCatching { providerRepository.assign(role, modelId) }

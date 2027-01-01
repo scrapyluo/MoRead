@@ -80,7 +80,10 @@ class ReaderViewModelPersistenceTest {
             val target = reader.viewModel.paragraphTranslationAt(0, 3)!!
             reader.viewModel.retranslateParagraph(target)
             reader.viewModel.uiState.first { !it.translation.busy && it.translation.message == "译文已缓存，可随时隐藏或显示" }
-            assertEquals(setOf(initial.first().copy(chinese = "新的译文"), initial.last()), reader.cachedTranslations.toSet())
+            val retranslated = reader.cachedTranslations.first { it.start == initial.first().start }
+            assertTrue(retranslated.usageKey.isNotBlank())
+            assertEquals(initial.first().copy(chinese = "新的译文"), retranslated.copy(usageKey = ""))
+            assertEquals(setOf(initial.last()), reader.cachedTranslations.filter { it.start != initial.first().start }.toSet())
             val callsBeforeDelete = reader.translationCalls
             reader.viewModel.deleteParagraphTranslation(reader.viewModel.paragraphTranslationAt(0, 3)!!)
             reader.viewModel.uiState.first { !it.translation.busy && it.translation.message == "已删除本段译文" }
@@ -478,7 +481,7 @@ class ReaderViewModelPersistenceTest {
                         translationCalls++
                         ResolvedChatClient(translationClient, ChatOptions(), mockk(), "translation")
                     }
-                }
+                }, mockk()
             )
             viewModel.contentController.updateEnvironment(
                 TypesetSpec(100f, 200f, 25f, 34f, 9f, 9f, 10f, 25f),

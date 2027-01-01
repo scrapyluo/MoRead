@@ -79,8 +79,18 @@ sealed interface ChatPart {
 
 /** Streaming increments. A stream is a sequence of [Text] optionally terminated by [ToolCalls]. */
 sealed interface ChatDelta {
-    /** Provider-reported cumulative usage; null means absent, never an estimate. */
-    data class Usage(val inputTokens: Long? = null, val outputTokens: Long? = null, val totalTokens: Long? = null) : ChatDelta
+    /**
+     * Provider-reported cumulative usage; null means absent, never an estimate.
+     * [breakdown] keeps the normalized billable buckets (uncached input / cache read / cache write
+     * short & long TTL / reasoning); legacy [inputTokens]/[outputTokens]/[totalTokens] keep their
+     * original per-dialect meaning for message statistics.
+     */
+    data class Usage(
+        val inputTokens: Long? = null,
+        val outputTokens: Long? = null,
+        val totalTokens: Long? = null,
+        val breakdown: com.mozhi.reader.core.usage.UsageBreakdown? = null
+    ) : ChatDelta
     data class Text(val text: String) : ChatDelta
 
     /**

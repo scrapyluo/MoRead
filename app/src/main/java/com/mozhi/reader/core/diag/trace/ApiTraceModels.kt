@@ -28,6 +28,18 @@ enum class TracePurpose(val wire: String, val label: String) {
     @SerialName("reply_suggestion")
     REPLY_SUGGESTION("reply_suggestion", "回复建议"),
 
+    @SerialName("selection_translate")
+    SELECTION_TRANSLATE("selection_translate", "划词翻译"),
+
+    @SerialName("selection_ask")
+    SELECTION_ASK("selection_ask", "划词提问"),
+
+    @SerialName("selection_analyze")
+    SELECTION_ANALYZE("selection_analyze", "划词解析"),
+
+    @SerialName("paragraph_translation")
+    PARAGRAPH_TRANSLATION("paragraph_translation", "本段对照"),
+
     @SerialName("other")
     OTHER("other", "其他");
 

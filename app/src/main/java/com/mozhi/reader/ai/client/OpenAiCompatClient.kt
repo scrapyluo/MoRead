@@ -1,6 +1,10 @@
 package com.mozhi.reader.ai.client
 
 import com.mozhi.reader.core.diag.trace.ApiTraceContext
+import com.mozhi.reader.core.usage.ModelCallContext
+import com.mozhi.reader.core.usage.ModelIdentity
+import com.mozhi.reader.core.usage.ModelUsageKind
+import com.mozhi.reader.core.usage.ModelUsageRecorder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -35,7 +39,9 @@ class OpenAiCompatClient(
     httpClient: OkHttpClient,
     private val chatEndpointPath: String = "",
     private val embeddingEndpointPath: String = "",
-    extraJson: String = "{}"
+    extraJson: String = "{}",
+    private val usageRecorder: ModelUsageRecorder? = null,
+    private val identity: ModelIdentity? = null
 ) : ChatApiClient {
 
     private val base = normalizeBase(baseUrl)
@@ -49,8 +55,10 @@ class OpenAiCompatClient(
         messages: List<ChatMessage>,
         tools: List<ToolSpec>,
         options: ChatOptions
-    ): Flow<ChatDelta> =
-        callbackFlow {
+    ): Flow<ChatDelta> {
+        val startedAt = System.nanoTime()
+        val meta = ResponseMetaAccumulator()
+        val upstream = callbackFlow {
             val request = buildChatRequest(messages, tools, options, stream = true)
             val toolCalls = OpenAiToolCallAccumulator()
             fun finish() {
@@ -60,6 +68,10 @@ class OpenAiCompatClient(
             val source = EventSources.createFactory(streamingClient).newEventSource(
                 request,
                 object : EventSourceListener() {
+                    override fun onOpen(eventSource: EventSource, response: Response) {
+                        meta.acceptHeaders(response.headers)
+                    }
+
                     override fun onEvent(
                         eventSource: EventSource,
                         id: String?,
@@ -70,7 +82,9 @@ class OpenAiCompatClient(
                             finish()
                             return
                         }
-                        parseChatUsage(data, ApiDialect.OPENAI)?.let { trySend(it) }
+                        val parsed = parseChatUsageEvent(data, ApiDialect.OPENAI)
+                        meta.accept(parsed)
+                        parsed?.usage?.let { trySend(it) }
                         val chunk = runCatching {
                             AiJson.decodeFromString(ChatCompletionChunk.serializer(), data)
                         }.getOrNull() ?: return
@@ -97,19 +111,54 @@ class OpenAiCompatClient(
             )
             awaitClose { source.cancel() }
         }
+        return upstream.reportingUsage(
+            recorder = usageRecorder,
+            identity = identity,
+            context = ModelCallContext.resolve(options.trace, options.callContext),
+            messages = messages,
+            effectiveModel = effectiveModelOf(options, model),
+            requestParamsJson = requestParamsJson(options, streaming = true),
+            meta = meta,
+            startedAtNanos = startedAt
+        )
+    }
 
     override suspend fun chat(messages: List<ChatMessage>, options: ChatOptions): String {
-        val body = execute(plainClient, buildChatRequest(messages, emptyList(), options, stream = false))
+        val startedAt = System.nanoTime()
+        var headers: okhttp3.Headers? = null
+        val body = execute(
+            plainClient,
+            buildChatRequest(messages, emptyList(), options, stream = false)
+        ) { headers = it }
+        val durationMs = (System.nanoTime() - startedAt) / 1_000_000
+        val parsed = parseUsageResponse(body, ApiDialect.OPENAI, headers)
+        recordCompletedCall(
+            recorder = usageRecorder,
+            identity = identity,
+            context = ModelCallContext.resolve(options.trace, options.callContext),
+            kind = ModelUsageKind.CHAT,
+            effectiveModel = effectiveModelOf(options, model),
+            breakdown = parsed.breakdown,
+            meta = parsed.meta,
+            prompt = PromptSummarizer.fromMessages(messages),
+            durationMs = durationMs,
+            requestParamsJson = requestParamsJson(options, streaming = false)
+        )
         val response = AiJson.decodeFromString(ChatCompletionResponse.serializer(), body)
         return response.choices.firstOrNull()?.message?.content
             ?.takeIf(String::isNotBlank)
             ?: throw AiClientException.Empty()
     }
 
-    override suspend fun embed(texts: List<String>): List<FloatArray> = embed(texts, null)
+    override suspend fun embed(texts: List<String>): List<FloatArray> = embed(texts, null, null)
 
-    override suspend fun embed(texts: List<String>, trace: ApiTraceContext?): List<FloatArray> {
+    override suspend fun embed(
+        texts: List<String>,
+        trace: ApiTraceContext?,
+        callContext: ModelCallContext?
+    ): List<FloatArray> {
         if (texts.isEmpty()) return emptyList()
+        val startedAt = System.nanoTime()
         val payload = AiJson.encodeToJsonElement(EmbeddingRequest(model, texts))
             .jsonObject
             .mergeExtras(requestOverrides.body)
@@ -118,7 +167,24 @@ class OpenAiCompatClient(
             payload,
             requestOverrides.headers
         ).withTrace(trace)
-        val body = execute(plainClient, request)
+        var headers: okhttp3.Headers? = null
+        val body = execute(plainClient, request) { headers = it }
+        val durationMs = (System.nanoTime() - startedAt) / 1_000_000
+        val parsed = parseUsageResponse(body, ApiDialect.OPENAI, headers)
+        val effectiveModel = (requestOverrides.body?.get("model") as? kotlinx.serialization.json.JsonPrimitive)
+            ?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() } ?: model
+        recordCompletedCall(
+            recorder = usageRecorder,
+            identity = identity,
+            context = ModelCallContext.resolve(trace, callContext),
+            kind = ModelUsageKind.EMBEDDING,
+            effectiveModel = effectiveModel,
+            breakdown = parsed.breakdown,
+            meta = parsed.meta,
+            prompt = PromptSummarizer.fromTexts(texts),
+            durationMs = durationMs,
+            requestParamsJson = null
+        )
         val response = AiJson.decodeFromString(EmbeddingResponse.serializer(), body)
         if (response.data.size != texts.size) {
             throw AiClientException.Malformed("embedding 数量与输入不一致")
@@ -207,10 +273,14 @@ class OpenAiCompatClient(
 internal val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
 /** Reads a successful body or throws the mapped dialect-agnostic error. */
-internal suspend fun execute(client: OkHttpClient, request: Request): String =
+internal suspend fun execute(
+    client: OkHttpClient,
+    request: Request,
+    onHeaders: ((okhttp3.Headers) -> Unit)? = null
+): String =
     withContext(Dispatchers.IO) {
         try {
-            client.newCall(request).awaitBody()
+            client.newCall(request).awaitBody(onHeaders)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (error: Throwable) {
@@ -237,27 +307,29 @@ internal fun extractErrorMessage(body: String?): String? {
     }.getOrNull() ?: body.take(200)
 }
 
-private suspend fun Call.awaitBody(): String = suspendCancellableCoroutine { continuation ->
-    // Keep cancellation attached until the body is consumed, not only until headers arrive.
-    // Otherwise a slow body keeps a timed-out annotation job holding the sole worker.
-    continuation.invokeOnCancellation { runCatching(::cancel) }
-    enqueue(object : Callback {
-        override fun onFailure(call: Call, e: IOException) {
-            if (continuation.isActive) continuation.resumeWithException(e)
-        }
-
-        override fun onResponse(call: Call, response: Response) {
-            try {
-                val body = response.use {
-                    val text = it.body?.string().orEmpty()
-                    if (!it.isSuccessful) throw httpError(it.code, extractErrorMessage(text))
-                    if (text.isBlank()) throw AiClientException.Empty()
-                    text
-                }
-                continuation.resumeWith(Result.success(body))
-            } catch (error: Exception) {
-                if (continuation.isActive) continuation.resumeWithException(error)
+private suspend fun Call.awaitBody(onHeaders: ((okhttp3.Headers) -> Unit)? = null): String =
+    suspendCancellableCoroutine { continuation ->
+        // Keep cancellation attached until the body is consumed, not only until headers arrive.
+        // Otherwise a slow body keeps a timed-out annotation job holding the sole worker.
+        continuation.invokeOnCancellation { runCatching(::cancel) }
+        enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (continuation.isActive) continuation.resumeWithException(e)
             }
-        }
-    })
-}
+
+            override fun onResponse(call: Call, response: Response) {
+                try {
+                    onHeaders?.invoke(response.headers)
+                    val body = response.use {
+                        val text = it.body?.string().orEmpty()
+                        if (!it.isSuccessful) throw httpError(it.code, extractErrorMessage(text))
+                        if (text.isBlank()) throw AiClientException.Empty()
+                        text
+                    }
+                    continuation.resumeWith(Result.success(body))
+                } catch (error: Exception) {
+                    if (continuation.isActive) continuation.resumeWithException(error)
+                }
+            }
+        })
+    }

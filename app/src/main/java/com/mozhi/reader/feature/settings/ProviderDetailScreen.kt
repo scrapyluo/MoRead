@@ -86,6 +86,7 @@ fun ProviderDetailScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val catalogPick by viewModel.catalogPick.collectAsStateWithLifecycle()
+    val priceCurrency by viewModel.priceCurrency.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var confirmDelete by remember { mutableStateOf(false) }
     var showModelEditor by remember { mutableStateOf(false) }
@@ -164,6 +165,7 @@ fun ProviderDetailScreen(
             ModelEditorDialog(
                 provider = provider,
                 model = editingModel,
+                currency = priceCurrency,
                 onDismiss = { showModelEditor = false },
                 onConfirm = { draft ->
                     showModelEditor = false
@@ -348,23 +350,28 @@ private fun ModelsCard(models: List<AiModelEntity>, canFetch: Boolean, onFetchMo
 @Composable
 internal fun ModelEditorDialog(
     provider: AiProviderEntity, model: AiModelEntity?, onDismiss: () -> Unit,
-    onConfirm: (AiModelDraft) -> Unit, onDelete: (() -> Unit)?
+    onConfirm: (AiModelDraft) -> Unit, onDelete: (() -> Unit)?, currency: String = "USD"
 ) {
     MoReadPageDialog(onDismissRequest = onDismiss) {
-        ModelEditorContent(provider, model, onDismiss, onConfirm, onDelete)
+        ModelEditorContent(provider, model, onDismiss, onConfirm, onDelete, currency)
     }
 }
 
 @Composable
 internal fun ModelEditorContent(
     provider: AiProviderEntity, model: AiModelEntity?, onDismiss: () -> Unit,
-    onConfirm: (AiModelDraft) -> Unit, onDelete: (() -> Unit)?
+    onConfirm: (AiModelDraft) -> Unit, onDelete: (() -> Unit)?, currency: String = "USD"
 ) {
     var input by remember(model?.id) { mutableStateOf(model?.modelName.orEmpty()) }
     var type by remember(model?.id) { mutableStateOf(model?.type ?: AiModelType.CHAT) }
     var chatApiFormat by remember(model?.id) { mutableStateOf(model?.chatApiFormat.orEmpty()) }
     var endpointPath by remember(model?.id) { mutableStateOf(model?.endpointPath.orEmpty()) }
     var extraJson by remember(model?.id) { mutableStateOf(model?.extraJson ?: "{}") }
+    var inputPrice by remember(model?.id) { mutableStateOf(model?.inputPricePerMillion) }
+    var outputPrice by remember(model?.id) { mutableStateOf(model?.outputPricePerMillion) }
+    var cacheReadPrice by remember(model?.id) { mutableStateOf(model?.cacheReadPricePerMillion) }
+    var cacheWriteShortPrice by remember(model?.id) { mutableStateOf(model?.cacheWriteShortPricePerMillion) }
+    var cacheWriteLongPrice by remember(model?.id) { mutableStateOf(model?.cacheWriteLongPricePerMillion) }
     var advanced by rememberSaveable { mutableStateOf(false) }
     val automaticEndpoint = defaultModelEndpoint(provider.adapter, type)
     val validJson = remember(extraJson) { runCatching { com.mozhi.reader.ai.client.AiJson.parseToJsonElement(extraJson.ifBlank { "{}" }) is kotlinx.serialization.json.JsonObject }.getOrDefault(false) }
@@ -374,7 +381,10 @@ internal fun ModelEditorContent(
             actions = { if (onDelete != null) IconButton(onClick = onDelete) { Icon(Icons.Outlined.DeleteOutline, "删除模型", tint = MaterialTheme.colorScheme.error) } },
             bottomBar = {
                 Button(onClick = { onConfirm(AiModelDraft(id = model?.id ?: 0,
-                    modelName = input, type = type, chatApiFormat = chatApiFormat, endpointPath = endpointPath, extraJson = extraJson.ifBlank { "{}" })) },
+                    modelName = input, type = type, chatApiFormat = chatApiFormat, endpointPath = endpointPath, extraJson = extraJson.ifBlank { "{}" },
+                    inputPricePerMillion = inputPrice, outputPricePerMillion = outputPrice,
+                    cacheReadPricePerMillion = cacheReadPrice, cacheWriteShortPricePerMillion = cacheWriteShortPrice,
+                    cacheWriteLongPricePerMillion = cacheWriteLongPrice)) },
                     enabled = input.isNotBlank() && validJson, shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).navigationBarsPadding().heightIn(min = 52.dp)) {
                     Icon(Icons.Outlined.Check, null, Modifier.padding(end = 8.dp).size(18.dp)); Text("保存模型")
@@ -406,6 +416,21 @@ internal fun ModelEditorContent(
                     ModelParameterRows(extraJson, { extraJson = it }, inheritedJson = provider.extraJson,
                         temperatureMax = if (dialect == ApiDialect.CLAUDE) 1.0 else 2.0)
                 }
+            }
+            item {
+                ModelPriceRows(
+                    currency = currency,
+                    input = inputPrice,
+                    output = outputPrice,
+                    cacheRead = cacheReadPrice,
+                    cacheWriteShort = cacheWriteShortPrice,
+                    cacheWriteLong = cacheWriteLongPrice,
+                    onInput = { inputPrice = it },
+                    onOutput = { outputPrice = it },
+                    onCacheRead = { cacheReadPrice = it },
+                    onCacheWriteShort = { cacheWriteShortPrice = it },
+                    onCacheWriteLong = { cacheWriteLongPrice = it }
+                )
             }
             item {
                 MoReadSection(title = "高级设置") {

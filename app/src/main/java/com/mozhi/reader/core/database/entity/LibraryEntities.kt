@@ -297,7 +297,13 @@ data class AiModelEntity(
     /** 模型级 headers/body 与厂商参数；覆盖 Provider 同名配置。 */
     @ColumnInfo(defaultValue = "'{}'")
     val extraJson: String = "{}",
-    val createdAt: Long
+    val createdAt: Long,
+    /** 手动花费估算单价（每百万 token）；null = 未设置。 */
+    val inputPricePerMillion: Double? = null,
+    val outputPricePerMillion: Double? = null,
+    val cacheReadPricePerMillion: Double? = null,
+    val cacheWriteShortPricePerMillion: Double? = null,
+    val cacheWriteLongPricePerMillion: Double? = null
 )
 
 @Entity(

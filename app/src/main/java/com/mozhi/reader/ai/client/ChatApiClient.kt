@@ -111,7 +111,9 @@ data class ChatOptions(
     /** Claude only: null = auto by model name, otherwise force legacy or adaptive thinking. */
     val claudeThinkingMode: ClaudeThinkingMode? = null,
     /** 会话级追踪上下文；只用于诊断，不发送给 Provider。 */
-    val trace: ApiTraceContext? = null
+    val trace: ApiTraceContext? = null,
+    /** 用量账本的归属上下文（用途/调用点/关联 id）；为空时从 [trace] 自动派生。 */
+    val callContext: com.mozhi.reader.core.usage.ModelCallContext? = null
 ) {
     companion object {
         val Default = ChatOptions()
@@ -168,8 +170,16 @@ interface ChatApiClient {
     /** Batch embeddings; dialects without an embedding endpoint throw [AiClientException.Unsupported]. */
     suspend fun embed(texts: List<String>): List<FloatArray>
 
-    /** 带会话追踪的 embedding；默认忽略 trace，只有真正发请求的实现需要覆写。 */
-    suspend fun embed(texts: List<String>, trace: ApiTraceContext?): List<FloatArray> = embed(texts)
+    /** 带会话追踪的 embedding；默认转发到三参重载，只有真正发请求的实现需要覆写。 */
+    suspend fun embed(texts: List<String>, trace: ApiTraceContext?): List<FloatArray> =
+        embed(texts, trace, null)
+
+    /** 带用量归属上下文的 embedding；默认忽略上下文。 */
+    suspend fun embed(
+        texts: List<String>,
+        trace: ApiTraceContext?,
+        callContext: com.mozhi.reader.core.usage.ModelCallContext?
+    ): List<FloatArray> = embed(texts)
 }
 
 /** 给 OkHttp Request 挂上追踪标签；标签不参与网络传输。 */

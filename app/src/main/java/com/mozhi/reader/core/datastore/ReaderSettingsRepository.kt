@@ -1211,6 +1211,27 @@ class ReaderSettingsRepository @Inject constructor(
         dataStore.edit { it[Keys.CompanionTokenUsage] = value }
     }
 
+    /** 用量展示字段矩阵（工具调用/回答/翻译/提问/解析/本段对照）。 */
+    val usageDisplaySettings: Flow<UsageDisplaySettings> = dataStore.data.map { preferences ->
+        UsageDisplaySettings.migrate(
+            legacyTokenUsage = preferences[Keys.CompanionTokenUsage] ?: false,
+            raw = preferences[Keys.UsageDisplaySettings]
+        )
+    }.distinctUntilChanged()
+
+    suspend fun setUsageDisplaySettings(value: UsageDisplaySettings) {
+        dataStore.edit { it[Keys.UsageDisplaySettings] = UsageDisplaySettings.encode(value) }
+    }
+
+    /** 手动价格表货币：USD 或 CNY。 */
+    val usagePriceCurrency: Flow<String> = dataStore.data.map { preferences ->
+        if (preferences[Keys.UsagePriceCurrency] == "CNY") "CNY" else "USD"
+    }.distinctUntilChanged()
+
+    suspend fun setUsagePriceCurrency(value: String) {
+        dataStore.edit { it[Keys.UsagePriceCurrency] = if (value == "CNY") "CNY" else "USD" }
+    }
+
     /** 伴读成本控制：工具轮数、单次提问 token 预算、是否折叠较早提问的工具结果、回答轮工具兜底。 */
     val companionCostSettings: Flow<CompanionCostSettings> = dataStore.data.map { preferences ->
         CompanionCostSettings(
@@ -1512,6 +1533,8 @@ class ReaderSettingsRepository @Inject constructor(
         val DiscussionPersonaId = longPreferencesKey("companion_discussion_persona_id")
         val SuggestionReplies = booleanPreferencesKey("companion_suggestion_replies")
         val CompanionTokenUsage = booleanPreferencesKey("companion_token_usage")
+        val UsageDisplaySettings = stringPreferencesKey("usage_display_settings")
+        val UsagePriceCurrency = stringPreferencesKey("usage_price_currency")
         val CompanionMaxToolRounds = intPreferencesKey("companion_max_tool_rounds")
         val CompanionTokenBudget = intPreferencesKey("companion_token_budget")
         val CompanionFoldOldToolResults = booleanPreferencesKey("companion_fold_old_tool_results")

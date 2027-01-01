@@ -1286,6 +1286,35 @@ class MigrationTest {
         }
     }
 
+    @Test fun migrate35To36AddsUsageLedgerAndModelPriceColumns() {
+        helper.createDatabase(DB_NAME, 35).use { db ->
+            db.execSQL("""
+                INSERT INTO ai_providers (id, name, baseUrl, apiKeyAlias, type, apiFormat, adapter, extraJson, createdAt)
+                VALUES (1, '中转', 'https://example.test', 'k', 'CHAT', 'OPENAI', 'CUSTOM', '{}', 1)
+            """.trimIndent())
+            db.execSQL("""
+                INSERT INTO ai_models (id, providerId, modelName, type, chatApiFormat, endpointPath, extraJson, createdAt)
+                VALUES (1, 1, 'gpt-test', 'CHAT', '', '', '{}', 1)
+            """.trimIndent())
+        }
+        helper.runMigrationsAndValidate(DB_NAME, 36, true, DatabaseMigrations.Migration35To36).use { db ->
+            db.query("SELECT inputPricePerMillion, outputPricePerMillion, cacheReadPricePerMillion, cacheWriteShortPricePerMillion, cacheWriteLongPricePerMillion FROM ai_models WHERE id = 1").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                for (i in 0 until 5) assertTrue(cursor.isNull(i))
+            }
+            db.execSQL("UPDATE ai_models SET inputPricePerMillion = 0.15, outputPricePerMillion = 0.6 WHERE id = 1")
+            db.execSQL("""
+                INSERT INTO model_usage_records
+                (createdAt, callId, kind, providerName, adapter, modelName, dialect, inputTokens, outputTokens, streaming, usageMissing, incomplete)
+                VALUES (1, 'call-1', 'CHAT', '中转', 'CUSTOM', 'gpt-test', 'OPENAI', 82, 254, 0, 0, 0)
+            """.trimIndent())
+            db.query("SELECT COUNT(*) FROM model_usage_records WHERE callId = 'call-1'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(1, cursor.getInt(0))
+            }
+        }
+    }
+
     private companion object {
         const val DB_NAME = "migration-test.db"
     }

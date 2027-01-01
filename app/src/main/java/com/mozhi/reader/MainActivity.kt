@@ -18,8 +18,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.res.stringResource
+import com.mozhi.reader.ai.provider.AiProviderRepository
+import com.mozhi.reader.ai.provider.ModelPriceLookup
+import com.mozhi.reader.core.datastore.UsageDisplaySettings
 import com.mozhi.reader.feature.reader.LocalCompanionProcessDisplay
 import com.mozhi.reader.feature.reader.LocalShowCompanionTokenUsage
+import com.mozhi.reader.feature.reader.LocalUsageCurrency
+import com.mozhi.reader.feature.reader.LocalUsageDisplaySettings
+import com.mozhi.reader.feature.reader.LocalUsagePriceLookup
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,6 +62,9 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     @Inject
     lateinit var settingsRepository: ReaderSettingsRepository
+
+    @Inject
+    lateinit var aiProviderRepository: AiProviderRepository
 
     @Inject
     lateinit var backupSettingsStore: BackupSettingsStore
@@ -133,10 +142,19 @@ class MainActivity : ComponentActivity() {
             val processDisplay by settingsRepository.companionProcessDisplay.collectAsStateWithLifecycle(
                 initialValue = com.mozhi.reader.core.datastore.CompanionProcessDisplay()
             )
+            val models by aiProviderRepository.observeModels().collectAsStateWithLifecycle(initialValue = emptyList())
+            val priceLookup = remember(models) { ModelPriceLookup(models) }
+            val usageDisplay by settingsRepository.usageDisplaySettings.collectAsStateWithLifecycle(
+                initialValue = UsageDisplaySettings()
+            )
+            val usageCurrency by settingsRepository.usagePriceCurrency.collectAsStateWithLifecycle(initialValue = "USD")
             MoReadTheme(appearance = current) {
                 CompositionLocalProvider(
                     LocalShowCompanionTokenUsage provides showTokenUsage,
-                    LocalCompanionProcessDisplay provides processDisplay
+                    LocalCompanionProcessDisplay provides processDisplay,
+                    LocalUsageDisplaySettings provides usageDisplay,
+                    LocalUsagePriceLookup provides priceLookup,
+                    LocalUsageCurrency provides usageCurrency
                 ) {
                     MoReadApp(
                         incomingBookUri = incoming,

@@ -1,6 +1,10 @@
 package com.mozhi.reader.ai.client
 
 import com.mozhi.reader.core.diag.trace.ApiTraceContext
+import com.mozhi.reader.core.usage.ModelCallContext
+import com.mozhi.reader.core.usage.ModelIdentity
+import com.mozhi.reader.core.usage.ModelUsageKind
+import com.mozhi.reader.core.usage.ModelUsageRecorder
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -37,7 +41,9 @@ class OpenAiResponsesClient(
     httpClient: OkHttpClient,
     private val responsesEndpointPath: String = "",
     private val embeddingEndpointPath: String = "",
-    extraJson: String = "{}"
+    extraJson: String = "{}",
+    private val usageRecorder: ModelUsageRecorder? = null,
+    private val identity: ModelIdentity? = null
 ) : ChatApiClient {
 
     private val base = normalizeBase(baseUrl)
@@ -117,65 +123,104 @@ class OpenAiResponsesClient(
         messages: List<ChatMessage>,
         tools: List<ToolSpec>,
         options: ChatOptions
-    ): Flow<ChatDelta> = callbackFlow {
-        val source = EventSources.createFactory(streamingClient).newEventSource(
-            buildRequest(messages, tools, options, stream = true),
-            object : EventSourceListener() {
-                override fun onEvent(
-                    eventSource: EventSource,
-                    id: String?,
-                    type: String?,
-                    data: String
-                ) {
-                    parseChatUsage(data, ApiDialect.OPENAI_RESPONSES)?.let { trySend(it) }
-                    when (type) {
-                        "response.output_text.delta" -> {
-                            val event = decodeEvent(data) ?: return
-                            event.delta?.takeIf(String::isNotEmpty)
-                                ?.let { trySend(ChatDelta.Text(it)) }
-                        }
-                        // 推理模型只回吐摘要（原始 reasoning 不外发），字段与正文同名 delta。
-                        "response.reasoning_summary_text.delta" -> {
-                            val event = decodeEvent(data) ?: return
-                            event.delta?.takeIf(String::isNotEmpty)
-                                ?.let { trySend(ChatDelta.Reasoning(it)) }
-                        }
-                        "response.completed" -> {
-                            val event = decodeEvent(data)
-                            val calls = event?.response?.let(::extractToolCalls).orEmpty()
-                            if (calls.isNotEmpty()) trySend(ChatDelta.ToolCalls(calls))
-                            close()
-                        }
-                        "response.failed", "response.incomplete", "error" -> {
-                            val event = decodeEvent(data)
-                            close(
-                                AiClientException.Http(
-                                    200,
-                                    event?.message ?: extractErrorMessage(data)
+    ): Flow<ChatDelta> {
+        val startedAt = System.nanoTime()
+        val meta = ResponseMetaAccumulator()
+        val upstream = callbackFlow {
+            val source = EventSources.createFactory(streamingClient).newEventSource(
+                buildRequest(messages, tools, options, stream = true),
+                object : EventSourceListener() {
+                    override fun onOpen(eventSource: EventSource, response: Response) {
+                        meta.acceptHeaders(response.headers)
+                    }
+
+                    override fun onEvent(
+                        eventSource: EventSource,
+                        id: String?,
+                        type: String?,
+                        data: String
+                    ) {
+                        val parsed = parseChatUsageEvent(data, ApiDialect.OPENAI_RESPONSES)
+                        meta.accept(parsed)
+                        parsed?.usage?.let { trySend(it) }
+                        when (type) {
+                            "response.output_text.delta" -> {
+                                val event = decodeEvent(data) ?: return
+                                event.delta?.takeIf(String::isNotEmpty)
+                                    ?.let { trySend(ChatDelta.Text(it)) }
+                            }
+                            // 推理模型只回吐摘要（原始 reasoning 不外发），字段与正文同名 delta。
+                            "response.reasoning_summary_text.delta" -> {
+                                val event = decodeEvent(data) ?: return
+                                event.delta?.takeIf(String::isNotEmpty)
+                                    ?.let { trySend(ChatDelta.Reasoning(it)) }
+                            }
+                            "response.completed" -> {
+                                val event = decodeEvent(data)
+                                val calls = event?.response?.let(::extractToolCalls).orEmpty()
+                                if (calls.isNotEmpty()) trySend(ChatDelta.ToolCalls(calls))
+                                close()
+                            }
+                            "response.failed", "response.incomplete", "error" -> {
+                                val event = decodeEvent(data)
+                                close(
+                                    AiClientException.Http(
+                                        200,
+                                        event?.message ?: extractErrorMessage(data)
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
-                }
 
-                override fun onClosed(eventSource: EventSource) {
-                    close()
-                }
+                    override fun onClosed(eventSource: EventSource) {
+                        close()
+                    }
 
-                override fun onFailure(
-                    eventSource: EventSource,
-                    t: Throwable?,
-                    response: Response?
-                ) {
-                    close(sseFailure(t, response))
+                    override fun onFailure(
+                        eventSource: EventSource,
+                        t: Throwable?,
+                        response: Response?
+                    ) {
+                        close(sseFailure(t, response))
+                    }
                 }
-            }
+            )
+            awaitClose { source.cancel() }
+        }
+        return upstream.reportingUsage(
+            recorder = usageRecorder,
+            identity = identity,
+            context = ModelCallContext.resolve(options.trace, options.callContext),
+            messages = messages,
+            effectiveModel = effectiveModelOf(options, model),
+            requestParamsJson = requestParamsJson(options, streaming = true),
+            meta = meta,
+            startedAtNanos = startedAt
         )
-        awaitClose { source.cancel() }
     }
 
     override suspend fun chat(messages: List<ChatMessage>, options: ChatOptions): String {
-        val body = execute(chatClient, buildRequest(messages, emptyList(), options, stream = false))
+        val startedAt = System.nanoTime()
+        var headers: okhttp3.Headers? = null
+        val body = execute(
+            chatClient,
+            buildRequest(messages, emptyList(), options, stream = false)
+        ) { headers = it }
+        val durationMs = (System.nanoTime() - startedAt) / 1_000_000
+        val parsed = parseUsageResponse(body, ApiDialect.OPENAI_RESPONSES, headers)
+        recordCompletedCall(
+            recorder = usageRecorder,
+            identity = identity,
+            context = ModelCallContext.resolve(options.trace, options.callContext),
+            kind = ModelUsageKind.CHAT,
+            effectiveModel = effectiveModelOf(options, model),
+            breakdown = parsed.breakdown,
+            meta = parsed.meta,
+            prompt = PromptSummarizer.fromMessages(messages),
+            durationMs = durationMs,
+            requestParamsJson = requestParamsJson(options, streaming = false)
+        )
         val response = AiJson.decodeFromString(ResponsesResponse.serializer(), body)
         return response.output
             .filter { it.type == "message" }
@@ -187,10 +232,15 @@ class OpenAiResponsesClient(
             ?: throw AiClientException.Empty()
     }
 
-    override suspend fun embed(texts: List<String>): List<FloatArray> = embed(texts, null)
+    override suspend fun embed(texts: List<String>): List<FloatArray> = embed(texts, null, null)
 
-    override suspend fun embed(texts: List<String>, trace: ApiTraceContext?): List<FloatArray> {
+    override suspend fun embed(
+        texts: List<String>,
+        trace: ApiTraceContext?,
+        callContext: ModelCallContext?
+    ): List<FloatArray> {
         if (texts.isEmpty()) return emptyList()
+        val startedAt = System.nanoTime()
         val payload = AiJson.encodeToJsonElement(EmbeddingRequest(model, texts))
             .jsonObject
             .mergeExtras(requestOverrides.body)
@@ -204,7 +254,24 @@ class OpenAiResponsesClient(
             .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
             .withTrace(trace)
-        val body = execute(plainClient, request)
+        var headers: okhttp3.Headers? = null
+        val body = execute(plainClient, request) { headers = it }
+        val durationMs = (System.nanoTime() - startedAt) / 1_000_000
+        val parsed = parseUsageResponse(body, ApiDialect.OPENAI_RESPONSES, headers)
+        val effectiveModel = (requestOverrides.body?.get("model") as? kotlinx.serialization.json.JsonPrimitive)
+            ?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() } ?: model
+        recordCompletedCall(
+            recorder = usageRecorder,
+            identity = identity,
+            context = ModelCallContext.resolve(trace, callContext),
+            kind = ModelUsageKind.EMBEDDING,
+            effectiveModel = effectiveModel,
+            breakdown = parsed.breakdown,
+            meta = parsed.meta,
+            prompt = PromptSummarizer.fromTexts(texts),
+            durationMs = durationMs,
+            requestParamsJson = null
+        )
         val response = AiJson.decodeFromString(EmbeddingResponse.serializer(), body)
         if (response.data.size != texts.size) {
             throw AiClientException.Malformed("embedding 数量与输入不一致")

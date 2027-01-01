@@ -1,6 +1,11 @@
 package com.mozhi.reader.ai.client
 
 import com.mozhi.reader.core.diag.trace.ApiTraceContext
+import com.mozhi.reader.core.usage.ModelCallContext
+import com.mozhi.reader.core.usage.ModelIdentity
+import com.mozhi.reader.core.usage.ModelUsageKind
+import com.mozhi.reader.core.usage.ModelUsageRecorder
+import com.mozhi.reader.core.usage.UsageBreakdown
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -33,7 +38,9 @@ class GeminiClient(
     baseUrl: String,
     private val apiKey: String,
     private val model: String,
-    httpClient: OkHttpClient
+    httpClient: OkHttpClient,
+    private val usageRecorder: ModelUsageRecorder? = null,
+    private val identity: ModelIdentity? = null
 ) : ChatApiClient {
 
     private val base = normalizeBase(baseUrl, "/v1beta", "/v1")
@@ -119,8 +126,10 @@ class GeminiClient(
         messages: List<ChatMessage>,
         tools: List<ToolSpec>,
         options: ChatOptions
-    ): Flow<ChatDelta> =
-        callbackFlow {
+    ): Flow<ChatDelta> {
+        val startedAt = System.nanoTime()
+        val meta = ResponseMetaAccumulator()
+        val upstream = callbackFlow {
             val url = "$base/v1beta/models/$model:streamGenerateContent?alt=sse"
             val pendingCalls = ArrayList<ToolCall>()
             fun finish() {
@@ -130,13 +139,19 @@ class GeminiClient(
             val source = EventSources.createFactory(streamingClient).newEventSource(
                 buildRequest(url, messages, tools, options),
                 object : EventSourceListener() {
+                    override fun onOpen(eventSource: EventSource, response: Response) {
+                        meta.acceptHeaders(response.headers)
+                    }
+
                     override fun onEvent(
                         eventSource: EventSource,
                         id: String?,
                         type: String?,
                         data: String
                     ) {
-                        parseChatUsage(data, ApiDialect.GEMINI)?.let { trySend(it) }
+                        val parsed = parseChatUsageEvent(data, ApiDialect.GEMINI)
+                        meta.accept(parsed)
+                        parsed?.usage?.let { trySend(it) }
                         val chunk = runCatching {
                             AiJson.decodeFromString(GenerateResponse.serializer(), data)
                         }.getOrNull() ?: return
@@ -181,10 +196,37 @@ class GeminiClient(
             )
             awaitClose { source.cancel() }
         }
+        return upstream.reportingUsage(
+            recorder = usageRecorder,
+            identity = identity,
+            context = ModelCallContext.resolve(options.trace, options.callContext),
+            messages = messages,
+            effectiveModel = model,
+            requestParamsJson = requestParamsJson(options, streaming = true),
+            meta = meta,
+            startedAtNanos = startedAt
+        )
+    }
 
     override suspend fun chat(messages: List<ChatMessage>, options: ChatOptions): String {
         val url = "$base/v1beta/models/$model:generateContent"
-        val body = execute(plainClient, buildRequest(url, messages, emptyList(), options))
+        val startedAt = System.nanoTime()
+        var headers: okhttp3.Headers? = null
+        val body = execute(plainClient, buildRequest(url, messages, emptyList(), options)) { headers = it }
+        val durationMs = (System.nanoTime() - startedAt) / 1_000_000
+        val parsed = parseUsageResponse(body, ApiDialect.GEMINI, headers)
+        recordCompletedCall(
+            recorder = usageRecorder,
+            identity = identity,
+            context = ModelCallContext.resolve(options.trace, options.callContext),
+            kind = ModelUsageKind.CHAT,
+            effectiveModel = model,
+            breakdown = parsed.breakdown,
+            meta = parsed.meta,
+            prompt = PromptSummarizer.fromMessages(messages),
+            durationMs = durationMs,
+            requestParamsJson = requestParamsJson(options, streaming = false)
+        )
         val response = AiJson.decodeFromString(GenerateResponse.serializer(), body)
         return response.candidates.firstOrNull()?.content?.parts
             // 思维链摘要不算回答：非流式调用（建议回复、批量总结）拿到的必须是干净正文。
@@ -195,23 +237,57 @@ class GeminiClient(
             ?: throw AiClientException.Empty()
     }
 
-    override suspend fun embed(texts: List<String>): List<FloatArray> = embed(texts, null)
+    override suspend fun embed(texts: List<String>): List<FloatArray> = embed(texts, null, null)
 
-    override suspend fun embed(texts: List<String>, trace: ApiTraceContext?): List<FloatArray> = texts.map { text ->
-        val url = "$base/v1beta/models/$model:embedContent"
-        val payload = AiJson.encodeToJsonElement(
-            EmbedRequest(Content(parts = listOf(Part(text = text))))
-        ).jsonObject
-        val request = Request.Builder()
-            .url(url)
-            .header("x-goog-api-key", apiKey)
-            .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
-            .build()
-            .withTrace(trace)
-        val body = execute(plainClient, request)
-        val response = AiJson.decodeFromString(EmbedResponse.serializer(), body)
-        response.embedding?.values?.toFloatArray()
-            ?: throw AiClientException.Malformed("embedContent 无返回向量")
+    override suspend fun embed(
+        texts: List<String>,
+        trace: ApiTraceContext?,
+        callContext: ModelCallContext?
+    ): List<FloatArray> {
+        if (texts.isEmpty()) return emptyList()
+        val startedAt = System.nanoTime()
+        var headers: okhttp3.Headers? = null
+        var breakdown: UsageBreakdown? = null
+        var responseModel: String? = null
+        var responseId: String? = null
+        val vectors = texts.map { text ->
+            val url = "$base/v1beta/models/$model:embedContent"
+            val payload = AiJson.encodeToJsonElement(
+                EmbedRequest(Content(parts = listOf(Part(text = text))))
+            ).jsonObject
+            val request = Request.Builder()
+                .url(url)
+                .header("x-goog-api-key", apiKey)
+                .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+                .withTrace(trace)
+            val body = execute(plainClient, request) { headers = it }
+            val parsed = parseUsageResponse(body, ApiDialect.GEMINI, headers)
+            breakdown = (breakdown ?: UsageBreakdown.Empty).plus(parsed.breakdown)
+            responseModel = parsed.meta.responseModel ?: responseModel
+            responseId = parsed.meta.responseId ?: responseId
+            val response = AiJson.decodeFromString(EmbedResponse.serializer(), body)
+            response.embedding?.values?.toFloatArray()
+                ?: throw AiClientException.Malformed("embedContent 无返回向量")
+        }
+        val durationMs = (System.nanoTime() - startedAt) / 1_000_000
+        recordCompletedCall(
+            recorder = usageRecorder,
+            identity = identity,
+            context = ModelCallContext.resolve(trace, callContext),
+            kind = ModelUsageKind.EMBEDDING,
+            effectiveModel = model,
+            breakdown = breakdown,
+            meta = com.mozhi.reader.core.usage.ResponseMeta(
+                responseModel = responseModel,
+                responseId = responseId,
+                requestId = headers?.let(::requestIdOf)
+            ),
+            prompt = PromptSummarizer.fromTexts(texts),
+            durationMs = durationMs,
+            requestParamsJson = null
+        )
+        return vectors
     }
 
     private fun buildRequest(

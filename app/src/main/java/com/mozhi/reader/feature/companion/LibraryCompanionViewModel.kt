@@ -54,7 +54,9 @@ data class LibraryChatCatalog(val books: List<BookEntity> = emptyList(), val per
 data class LibraryChatMessages(val rows: List<MessageEntity> = emptyList(), val reply: LibraryReplyState = LibraryReplyState(), val conversationId: Long? = null,
     val organizationPlans: List<LibraryOrganizationMessage> = emptyList(),
     /** 本话题里画出的图：（发起调用的消息编号，图表）。 */
-    val charts: List<Pair<Long, com.mozhi.reader.ai.agent.ChartSpec>> = emptyList())
+    val charts: List<Pair<Long, com.mozhi.reader.ai.agent.ChartSpec>> = emptyList(),
+    /** 本会话按 roundId 归组的模型调用用量记录。 */
+    val usageByRound: Map<String, List<com.mozhi.reader.core.usage.ModelUsageRecord>> = emptyMap())
 
 sealed interface LibraryChatEvent {
     data class Notice(val text: String) : LibraryChatEvent
@@ -72,7 +74,8 @@ class LibraryCompanionViewModel @Inject constructor(
     settings: ReaderSettingsRepository,
     private val runner: LibraryCompanionRunner,
     private val citations: LibraryCitationVerifier,
-    private val organization: LibraryOrganizationCoordinator
+    private val organization: LibraryOrganizationCoordinator,
+    private val modelUsageRepository: com.mozhi.reader.core.usage.ModelUsageRepository
 ) : ViewModel() {
     private val mutable = MutableStateFlow(LibraryChatSession(
         draft = savedState["draft"] ?: "",
@@ -88,11 +91,16 @@ class LibraryCompanionViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryChatCatalog())
     val conversations = chatDao.observeLibraryConversations().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val messages = conversationId.flatMapLatest { id ->
-        if (id == null) flowOf(LibraryChatMessages()) else combine(chats.observeMessages(id), runner.states) { rows, states ->
+        if (id == null) flowOf(LibraryChatMessages()) else combine(
+            chats.observeMessages(id),
+            runner.states,
+            modelUsageRepository.observeByConversation(id)
+        ) { rows, states, usage ->
             val reply = states[id] ?: LibraryReplyState()
             LibraryChatMessages((rows + reply.committed).distinctBy { it.id }.sortedBy { it.id }
                 .filter { it.role in setOf("user", "assistant") && it.content.isNotBlank() }, reply, id,
-                rows.mapNotNull(LibraryOrganizationPlans::fromMessage), libraryCharts(rows))
+                rows.mapNotNull(LibraryOrganizationPlans::fromMessage), libraryCharts(rows),
+                usage.groupBy { it.roundId }.mapNotNull { (roundId, list) -> roundId?.let { it to list } }.toMap())
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryChatMessages())
 

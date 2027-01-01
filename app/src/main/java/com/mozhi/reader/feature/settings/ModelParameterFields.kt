@@ -6,14 +6,18 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.mozhi.reader.R
 import com.mozhi.reader.ai.client.AiJson
 import com.mozhi.reader.ui.components.MoReadRow
 import com.mozhi.reader.ui.components.MoReadRowDivider
+import com.mozhi.reader.ui.components.MoReadSection
 import kotlinx.serialization.json.*
 
 internal data class ModelParameter(val key: String, val title: String, val detail: String, val max: Double, val integer: Boolean = false)
@@ -77,3 +81,126 @@ internal fun ModelParameterRows(extraJson: String, onChange: (String) -> Unit, i
             dismissButton = { TextButton(onClick = { editing = null }) { Text("取消") } })
     }
 }
+
+private data class ModelPriceField(
+    val titleRes: Int,
+    val detailRes: Int,
+    val value: Double?,
+    val onChange: (Double?) -> Unit
+)
+
+/** 手动花费估算单价（每百万 token，全局货币）；留空 = 未设置。 */
+@Composable
+internal fun ModelPriceRows(
+    currency: String,
+    input: Double?,
+    output: Double?,
+    cacheRead: Double?,
+    cacheWriteShort: Double?,
+    cacheWriteLong: Double?,
+    onInput: (Double?) -> Unit,
+    onOutput: (Double?) -> Unit,
+    onCacheRead: (Double?) -> Unit,
+    onCacheWriteShort: (Double?) -> Unit,
+    onCacheWriteLong: (Double?) -> Unit
+) {
+    val unit = if (currency == "CNY") "¥" else "$"
+    val fields = listOf(
+        ModelPriceField(R.string.model_price_input, R.string.model_price_input_detail, input, onInput),
+        ModelPriceField(R.string.model_price_output, R.string.model_price_output_detail, output, onOutput),
+        ModelPriceField(R.string.model_price_cache_read, R.string.model_price_cache_read_detail, cacheRead, onCacheRead),
+        ModelPriceField(
+            R.string.model_price_cache_write_short,
+            R.string.model_price_cache_write_short_detail,
+            cacheWriteShort,
+            onCacheWriteShort
+        ),
+        ModelPriceField(
+            R.string.model_price_cache_write_long,
+            R.string.model_price_cache_write_long_detail,
+            cacheWriteLong,
+            onCacheWriteLong
+        )
+    )
+    var editing by remember { mutableStateOf<ModelPriceField?>(null) }
+    MoReadSection(
+        title = stringResource(R.string.model_price_section_title),
+        icon = Icons.Outlined.Payments,
+        footer = stringResource(R.string.model_price_section_footer)
+    ) {
+        fields.forEachIndexed { index, field ->
+            if (index > 0) MoReadRowDivider(inset = 16.dp)
+            MoReadRow(
+                title = stringResource(field.titleRes),
+                subtitle = stringResource(field.detailRes),
+                onClick = { editing = field },
+                trailing = {
+                    Text(
+                        field.value?.let(::formatPriceValue) ?: stringResource(R.string.usage_price_unset),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (field.value != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Icon(
+                        Icons.Outlined.ChevronRight,
+                        null,
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            )
+        }
+    }
+    editing?.let { field ->
+        var text by remember(field) { mutableStateOf(field.value?.let(::formatPriceValue).orEmpty()) }
+        val parsed: Result<Double?> = remember(text) {
+            val trimmed = text.trim()
+            when {
+                trimmed.isEmpty() -> Result.success(null)
+                else -> trimmed.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }
+                    ?.let { Result.success(it) }
+                    ?: Result.failure(IllegalArgumentException())
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text(stringResource(field.titleRes)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        stringResource(R.string.model_price_dialog_detail, stringResource(field.detailRes), unit),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { text = it },
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.model_price_dialog_label, unit)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        isError = parsed.isFailure,
+                        supportingText = {
+                            Text(
+                                if (parsed.isFailure) stringResource(R.string.model_price_invalid)
+                                else stringResource(R.string.model_price_zero_hint)
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = parsed.isSuccess, onClick = {
+                    field.onChange(parsed.getOrNull())
+                    editing = null
+                }) { Text(stringResource(android.R.string.ok)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { editing = null }) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            }
+        )
+    }
+}
+
+private fun formatPriceValue(value: Double): String =
+    if (value == 0.0) "0" else java.math.BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()
