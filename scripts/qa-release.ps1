@@ -292,15 +292,20 @@ if (-not $SkipGitHub) {
             $releaseText = ($existing -join "`n")
         }
         $release = $releaseText | ConvertFrom-Json
-        $uploadUrl = ($release.upload_url -replace '\{.*\}$', '')
-        $uploaded = & $curl -sS --fail-with-body -X POST `
-            -H "Authorization: Bearer $token" `
-            -H "Accept: application/vnd.github+json" `
-            -H "Content-Type: application/octet-stream" `
-            --data-binary "@$apk" `
-            ($uploadUrl + "?name=" + $assetName)
-        if ($LASTEXITCODE -ne 0) { throw "Uploading the APK failed: $(($uploaded -join "`n"))" }
-        Write-Host "GitHub: $($release.html_url)"
+        $existingAsset = @($release.assets) | Where-Object { $_.name -eq $assetName } | Select-Object -First 1
+        if ($existingAsset) {
+            Write-Host "GitHub: $($release.html_url) (APK already uploaded)"
+        } else {
+            $uploadUrl = ($release.upload_url -replace '\{.*\}$', '')
+            $uploaded = & $curl -sS --fail-with-body -X POST `
+                -H "Authorization: Bearer $token" `
+                -H "Accept: application/vnd.github+json" `
+                -H "Content-Type: application/octet-stream" `
+                --data-binary "@$apk" `
+                ($uploadUrl + "?name=" + $assetName)
+            if ($LASTEXITCODE -ne 0) { throw "Uploading the APK failed: $(($uploaded -join "`n"))" }
+            Write-Host "GitHub: $($release.html_url)"
+        }
     } else {
         $encodedTitle = [uri]::EscapeDataString($title)
         $encodedBody = [uri]::EscapeDataString($Notes)
