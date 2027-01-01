@@ -132,6 +132,13 @@ internal fun usageCostTextFor(record: ModelUsageRecord, estimatedCost: Double?, 
     }
 }
 
+/** Planner rounds carry their purpose label on the primary usage line, matching related rounds. */
+internal fun usageMainLineShowsPurpose(records: List<ModelUsageRecord>): Boolean {
+    val chat = records.firstOrNull { it.kind == ModelUsageKind.CHAT } ?: return false
+    val purpose = chat.purpose?.let { runCatching { TracePurpose.valueOf(it) }.getOrNull() }
+    return purpose == TracePurpose.TOOL_PLANNER
+}
+
 /** Extra model rounds attached to [message] (e.g. a planner round that only called no_tools_needed). */
 internal fun usageGroupsForMessage(
     message: MessageEntity,

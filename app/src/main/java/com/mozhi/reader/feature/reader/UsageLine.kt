@@ -17,6 +17,7 @@ import com.mozhi.reader.core.datastore.UsageFieldSelection
 import com.mozhi.reader.core.usage.ModelUsageKind
 import com.mozhi.reader.core.usage.ModelUsageRecord
 import com.mozhi.reader.feature.settings.usageCostText
+import com.mozhi.reader.feature.settings.usageMainLineShowsPurpose
 import com.mozhi.reader.feature.settings.usageModelLabel
 import com.mozhi.reader.feature.settings.usagePurposeLabel
 import com.mozhi.reader.feature.settings.usageTokenSummary
@@ -43,7 +44,15 @@ internal fun UsageLine(
     val selection = LocalUsageDisplaySettings.current.selectionFor(context)
     val lookup = LocalUsagePriceLookup.current
     val currency = LocalUsageCurrency.current
-    val main = records.takeIf { it.isNotEmpty() }?.let { usageLineText(it, selection, lookup, currency) }
+    val mainPrefix = if (usageMainLineShowsPurpose(records)) {
+        val first = records.first { it.kind == ModelUsageKind.CHAT }
+        "${usagePurposeLabel(first)} · "
+    } else {
+        ""
+    }
+    val main = records.takeIf { it.isNotEmpty() }?.let {
+        usageLineText(it, selection, lookup, currency, prefix = mainPrefix)
+    }
     val nestedLines = nested.mapNotNull { record ->
         usageLineText(
             records = listOf(record),
