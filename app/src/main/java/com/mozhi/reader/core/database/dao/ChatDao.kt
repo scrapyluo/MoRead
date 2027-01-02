@@ -9,6 +9,17 @@ import kotlinx.coroutines.flow.Flow
 
 data class ConversationStorageOwner(val id: Long, val bookId: Long?)
 
+data class LocalCompanionConversationRow(
+    val id: Long,
+    val bookId: Long?,
+    val personaId: Long?,
+    val title: String,
+    val type: String,
+    val updatedAt: Long,
+    val bookTitle: String?,
+    val messageCount: Int
+)
+
 @Dao
 interface ChatDao {
     @Query("""
@@ -71,6 +82,18 @@ interface ChatDao {
 
     @Query("SELECT * FROM conversations WHERE bookId IS NULL AND type = 'LIBRARY_COMPANION'")
     suspend fun getLibraryConversations(): List<ConversationEntity>
+
+    @Query(
+        """
+        SELECT c.id, c.bookId, c.personaId, c.title, c.type, c.updatedAt,
+               b.title AS bookTitle,
+               (SELECT COUNT(*) FROM messages m WHERE m.conversationId = c.id AND m.role != 'system') AS messageCount
+        FROM conversations c LEFT JOIN books b ON b.id = c.bookId
+        WHERE c.type IN ('COMPANION', 'LIBRARY_COMPANION')
+        ORDER BY c.updatedAt DESC, c.id DESC
+        """
+    )
+    fun observeLocalCompanionConversations(): Flow<List<LocalCompanionConversationRow>>
 
     @Insert
     suspend fun insertConversation(conversation: ConversationEntity): Long

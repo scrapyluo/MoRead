@@ -21,6 +21,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.mozhi.reader.ai.companion.*
 import com.mozhi.reader.core.database.entity.*
+import com.mozhi.reader.core.favorites.FavoriteEvent
 import com.mozhi.reader.core.datastore.AutoReadSettings
 import com.mozhi.reader.core.datastore.ReaderSettings
 import com.mozhi.reader.feature.reader.ReaderAutoReadSheet
@@ -30,6 +31,7 @@ import com.mozhi.reader.ui.theme.MoReadTheme
 import io.mockk.*
 import java.io.File
 import java.time.LocalDate
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.*
@@ -42,7 +44,7 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = Application::class, qualifiers = "w411dp-h891dp-mdpi")
+@Config(sdk = [35], application = Application::class, qualifiers = "zh-rCN-w411dp-h891dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ReadingAndCompanionVisualTest {
     @get:Rule val compose = createComposeRule()
@@ -68,32 +70,42 @@ class ReadingAndCompanionVisualTest {
         assertEquals("修改后的问题", saved)
     }
 
-    @Test @Config(qualifiers = "w1400dp-h960dp-mdpi")
-    fun tabletCompanionUsesRoleSelectionBesideProfileAndOneChatEntry() {
-        val model = mockk<CompanionViewModel>(relaxed = true)
-        val live = MutableStateFlow(CompanionUiState(listOf(persona.copy(subtitle = "陪你细读每一页", greeting = "今天读到了什么？我们可以从你划下的那句话聊起。"),
-            persona.copy(id = 4, name = "拾光", subtitle = "收藏日常的细小发现", personality = "把读到的好句子，留给以后的自己。"),
-            persona.copy(id = 5, name = "望山", subtitle = "一起走进书里的世界")), 3, mapOf(3L to 18L), loaded = true))
-        every { model.uiState } returns live
-        every { model.activate(any()) } answers { live.value = live.value.copy(activePersonaId = firstArg()) }
-        var opened = 0
+    @Test @Config(qualifiers = "zh-rCN-w1400dp-h960dp-mdpi")
+    fun tabletCompanionShowsConversationGroupsBesideSidebar() {
+        val model = mockk<CompanionConversationsViewModel>(relaxed = true)
+        every { model.localGroups } returns MutableStateFlow(listOf(
+            LocalConversationGroup("book:1", book.title, false, 100,
+                listOf(LocalConversationItem(11, 1, "雨夜里的对话", persona.name, 100, 4))),
+            LocalConversationGroup("library", null, true, 90,
+                listOf(LocalConversationItem(12, null, "书库漫谈", null, 90, 2)))
+        ))
+        every { model.localExpandedOverrides } returns MutableStateFlow(emptyMap())
+        every { model.favoriteExpandedOverrides } returns MutableStateFlow(emptyMap())
+        val favorites = mockk<FavoritesViewModel>(relaxed = true)
+        every { favorites.uiState } returns MutableStateFlow(FavoritesUiState())
+        every { favorites.events } returns MutableSharedFlow<FavoriteEvent>()
+        var opened: Pair<Long?, Long>? = null
         show {
             com.mozhi.reader.ui.MoReadWindowLayout {
                 MoReadBackdrop {
-                    Box(Modifier.fillMaxSize().padding(start = 224.dp)) { CompanionScreen(PaddingValues(), {}, {}, { opened++ }, {}, model) }
+                    Box(Modifier.fillMaxSize().padding(start = 224.dp)) {
+                        CompanionConversationsScreen(PaddingValues(), { bookId, conversationId ->
+                            opened = bookId to conversationId
+                        }, {}, {}, {}, {}, model, favorites)
+                    }
                     com.mozhi.reader.ui.MoReadTabletSidebar("companion", com.mozhi.reader.feature.bookshelf.BookshelfUiState(), {}, {}, { _, _ -> }, {}, {}, {}, {})
                 }
             }
         }
-        compose.onNodeWithTag("tablet-personas").assertIsDisplayed()
-        capture("tablet-companion-home.png")
-        compose.onNode(hasText("拾光") and hasAnyAncestor(hasTestTag("tablet-personas"))).performClick()
-        compose.onNode(hasText("拾光") and hasAnyAncestor(hasTestTag("tablet-persona-detail"))).assertIsDisplayed()
-        compose.onNodeWithText("开始聊天").performClick()
-        assertEquals(1, opened)
+        compose.onNodeWithText(book.title).assertIsDisplayed()
+        compose.onNodeWithText("雨夜里的对话").assertIsDisplayed()
+        compose.onNodeWithText("书库漫谈").assertDoesNotExist()
+        capture("tablet-companion-conversations.png")
+        compose.onNodeWithText("雨夜里的对话").performClick()
+        assertEquals(1L to 11L, opened)
     }
 
-    @Test @Config(qualifiers = "w1400dp-h960dp-mdpi")
+    @Test @Config(qualifiers = "zh-rCN-w1400dp-h960dp-mdpi")
     fun tabletChatKeepsHistoryBesideMessagesAndProtectsAnUnsentDraft() {
         val conversation = ConversationEntity(id = 7, bookId = null, personaId = 3, title = "等待与出发", type = LibraryBookScopes.CONVERSATION_TYPE, createdAt = 1)
         val model = vm(LibraryChatSession(conversation, scopes, setOf(1), draft = "我也很喜欢出发前的那段安静。"), LibraryChatMessages(listOf(
@@ -151,20 +163,93 @@ class ReadingAndCompanionVisualTest {
         capture("auto-read-paged.png")
     }
 
-    @Test fun companionHomeUsesAFloatingChatEntryAndDiscreetStatisticsAction() {
-        val vm = mockk<CompanionViewModel>(relaxed = true)
-        every { vm.uiState } returns MutableStateFlow(CompanionUiState(listOf(persona,
-            persona.copy(id = 4, name = "拾光", personality = "把读到的好句子，留给以后的自己。")), 3, mapOf(3L to 18L), loaded = true))
+    @Test fun companionHomeShowsConversationsWithLibraryChatAndStatisticsActions() {
+        val vm = mockk<CompanionConversationsViewModel>(relaxed = true)
+        every { vm.localGroups } returns MutableStateFlow(listOf(
+            LocalConversationGroup("book:1", book.title, false, 200,
+                listOf(LocalConversationItem(11, 1, "雨夜里的对话", persona.name, 200, 3))),
+            LocalConversationGroup("library", null, true, 100,
+                listOf(LocalConversationItem(12, null, "书库漫谈", null, 100, 2)))
+        ))
+        every { vm.localExpandedOverrides } returns MutableStateFlow(emptyMap())
+        every { vm.favoriteExpandedOverrides } returns MutableStateFlow(emptyMap())
+        val favorites = mockk<FavoritesViewModel>(relaxed = true)
+        every { favorites.uiState } returns MutableStateFlow(FavoritesUiState())
+        every { favorites.events } returns MutableSharedFlow<FavoriteEvent>()
         var opened = 0
         var stats = 0
         // 悬浮舱下「书库伴读」在舱右侧的圆钮里；通栏导航没有那枚圆钮，页面里保留浮钮。
         show(com.mozhi.reader.ui.theme.AppearanceSettings(navStyle = com.mozhi.reader.ui.theme.NavStyle.BAR)) {
-            MoReadBackdrop { CompanionScreen(PaddingValues(), {}, {}, { opened++ }, { stats++ }, vm) }
+            MoReadBackdrop {
+                CompanionConversationsScreen(PaddingValues(), { _, _ -> }, { opened++ }, { stats++ }, {}, {}, vm, favorites)
+            }
         }
+        compose.onNodeWithText("雨夜里的对话").assertIsDisplayed()
+        compose.onNodeWithText("书库漫谈").assertDoesNotExist()
         compose.onNodeWithContentDescription("书库伴读").assertIsDisplayed().performClick()
         compose.onNodeWithContentDescription("陪伴足迹").performClick()
         assertEquals(1, opened); assertEquals(1, stats)
         capture("companion-home.png")
+    }
+
+    @Test fun companionHomeExpandsFavoriteGroupOnlyWhenItIsTheOnlyOne() {
+        val vm = mockk<CompanionConversationsViewModel>(relaxed = true)
+        every { vm.localGroups } returns MutableStateFlow(emptyList())
+        every { vm.localExpandedOverrides } returns MutableStateFlow(emptyMap())
+        every { vm.favoriteExpandedOverrides } returns MutableStateFlow(emptyMap())
+        val favorites = mockk<FavoritesViewModel>(relaxed = true)
+        val favorite = FavoriteConversationEntity(
+            favoriteId = "fav-1", bookKey = "book-key-1", bookTitle = book.title,
+            title = "收藏的一段话", personaName = persona.name, messageCount = 5, updatedAt = 50
+        )
+        every { favorites.uiState } returns MutableStateFlow(FavoritesUiState(
+            favorites = listOf(favorite), configured = true, hasToken = true
+        ))
+        every { favorites.events } returns MutableSharedFlow<FavoriteEvent>()
+        var openedFavorite: String? = null
+        show {
+            MoReadBackdrop {
+                CompanionConversationsScreen(PaddingValues(), { _, _ -> }, {}, {}, { openedFavorite = it }, {}, vm, favorites)
+            }
+        }
+        compose.onNodeWithText("收藏").performClick()
+        compose.onNodeWithText(book.title).assertIsDisplayed()
+        compose.onNodeWithText("收藏的一段话").assertIsDisplayed()
+        compose.onNodeWithText("收藏的一段话").performClick()
+        assertEquals("fav-1", openedFavorite)
+        verify(exactly = 1) { favorites.refresh() }
+    }
+
+    @Test fun companionHomeCollapsesMultipleFavoriteGroupsByDefault() {
+        val vm = mockk<CompanionConversationsViewModel>(relaxed = true)
+        every { vm.localGroups } returns MutableStateFlow(emptyList())
+        every { vm.localExpandedOverrides } returns MutableStateFlow(emptyMap())
+        every { vm.favoriteExpandedOverrides } returns MutableStateFlow(emptyMap())
+        val favorites = mockk<FavoritesViewModel>(relaxed = true)
+        val first = FavoriteConversationEntity(
+            favoriteId = "fav-1", bookKey = "book-key-1", bookTitle = book.title,
+            title = "收藏的一段话", personaName = persona.name, messageCount = 5, updatedAt = 50
+        )
+        val second = FavoriteConversationEntity(
+            favoriteId = "fav-2", bookKey = null, bookTitle = null,
+            title = "书库收藏", personaName = persona.name, messageCount = 2, updatedAt = 40
+        )
+        every { favorites.uiState } returns MutableStateFlow(FavoritesUiState(
+            favorites = listOf(first, second), configured = true, hasToken = true
+        ))
+        every { favorites.events } returns MutableSharedFlow<FavoriteEvent>()
+        show(com.mozhi.reader.ui.theme.AppearanceSettings(navStyle = com.mozhi.reader.ui.theme.NavStyle.FLOATING_DOCK)) {
+            MoReadBackdrop {
+                CompanionConversationsScreen(PaddingValues(), { _, _ -> }, {}, {}, {}, {}, vm, favorites)
+            }
+        }
+        compose.onNodeWithText("收藏").performClick()
+        compose.onNodeWithText(book.title).assertIsDisplayed()
+        compose.onNodeWithText("书库伴读").assertIsDisplayed()
+        compose.onNodeWithText("收藏的一段话").assertDoesNotExist()
+        compose.onNodeWithText("书库收藏").assertDoesNotExist()
+        compose.onNodeWithText(book.title).performClick()
+        verify(exactly = 1) { vm.toggleFavoriteGroup("fav:book:book-key-1", false) }
     }
 
     @Test fun noBookSelectionIsRequiredToSendAChatMessage() {
