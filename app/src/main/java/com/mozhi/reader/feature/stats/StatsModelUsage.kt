@@ -4,18 +4,28 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -26,8 +36,13 @@ import com.mozhi.reader.feature.settings.formatUsageCount
 import java.util.Locale
 
 @Composable
-internal fun StatsModelUsage(state: StatsUiState) {
+internal fun StatsModelUsage(
+    state: StatsUiState,
+    onCycleModelSort: () -> Unit = {},
+    onToggleModelSortDirection: () -> Unit = {}
+) {
     val usage = state.modelUsage
+    val sort = state.modelSort
     val none = stringResource(R.string.stats_model_usage_none)
     StatsCard(
         title = stringResource(R.string.stats_model_usage_title),
@@ -58,9 +73,36 @@ internal fun StatsModelUsage(state: StatsUiState) {
                 ModelUsageMetric(costText, stringResource(R.string.stats_model_usage_cost), Modifier.weight(1f))
             }
         }
-        val maximum = usage.models.maxOfOrNull { it.totalTokenCount ?: 0L }?.coerceAtLeast(1L) ?: 1L
+        val fieldLabel = sortFieldLabel(sort.field)
+        val fieldDesc = stringResource(R.string.stats_model_usage_sort_field_desc, fieldLabel)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(
+                onClick = onCycleModelSort,
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                modifier = Modifier.semantics {
+                    contentDescription = fieldDesc
+                }
+            ) {
+                Text(
+                    stringResource(R.string.stats_model_usage_sort_label, fieldLabel),
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+            IconButton(onClick = onToggleModelSortDirection, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    if (sort.ascending) Icons.Outlined.ArrowUpward else Icons.Outlined.ArrowDownward,
+                    contentDescription = stringResource(
+                        if (sort.ascending) R.string.stats_model_usage_sort_to_desc
+                        else R.string.stats_model_usage_sort_to_asc
+                    ),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+        val maxCost = usage.models.mapNotNull { it.estimatedCost }.maxOrNull()
+        val maxInput = usage.models.mapNotNull { it.tokens.inputTokens }.maxOrNull()
         usage.models.forEach { stat ->
-            ModelUsageRow(stat, maximum, state.currency, none)
+            ModelUsageRow(stat, sort.field, maxCost, maxInput, state.currency, none)
         }
         if (usage.usageMissingCalls > 0) {
             Text(
@@ -78,7 +120,21 @@ internal fun StatsModelUsage(state: StatsUiState) {
 }
 
 @Composable
-private fun ModelUsageRow(stat: ModelUsageStat, maximum: Long, currency: String, none: String) {
+private fun sortFieldLabel(field: ModelUsageSortField): String = stringResource(when (field) {
+    ModelUsageSortField.COST -> R.string.stats_model_usage_sort_cost
+    ModelUsageSortField.CACHE_HIT_RATE -> R.string.stats_model_usage_sort_cache_hit
+    ModelUsageSortField.INPUT_TOKENS -> R.string.stats_model_usage_sort_input
+})
+
+@Composable
+private fun ModelUsageRow(
+    stat: ModelUsageStat,
+    sortField: ModelUsageSortField,
+    maxCost: Double?,
+    maxInput: Long?,
+    currency: String,
+    none: String
+) {
     val modelName = stat.modelName.ifBlank { stringResource(R.string.usage_log_unknown_model) }
     val subtitle = if (stat.providerName.isBlank()) {
         stringResource(R.string.stats_model_usage_calls_count, stat.calls)
@@ -111,8 +167,10 @@ private fun ModelUsageRow(stat: ModelUsageStat, maximum: Long, currency: String,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainer)) {
-            val ratio = ((stat.totalTokenCount ?: 0L).toFloat() / maximum).coerceIn(.01f, 1f)
-            Box(Modifier.fillMaxWidth(ratio).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
+            val ratio = modelUsageBarRatio(stat, sortField, maxCost, maxInput)
+            if (ratio > 0f) {
+                Box(Modifier.fillMaxWidth(ratio.coerceAtLeast(.01f)).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
+            }
         }
         Text(
             tokenSummary ?: none,

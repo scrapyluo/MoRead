@@ -1094,4 +1094,11 @@
     <string name="stats_model_usage_hit_rate">命中 %1$s</string>
     <string name="stats_model_usage_token_cache_write">写缓存 %1$s</string>
     <string name="stats_model_usage_none">—</string>
+    <string name="stats_model_usage_sort_label">排序：%1$s</string>
+    <string name="stats_model_usage_sort_cost">花费</string>
+    <string name="stats_model_usage_sort_cache_hit">缓存命中率</string>
+    <string name="stats_model_usage_sort_input">输入</string>
+    <string name="stats_model_usage_sort_field_desc">当前按%1$s排序，点击切换为下一种依据</string>
+    <string name="stats_model_usage_sort_to_asc">当前降序，点击切换为升序</string>
+    <string name="stats_model_usage_sort_to_desc">当前升序，点击切换为降序</string>
 </resources>

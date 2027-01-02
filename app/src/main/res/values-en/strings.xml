@@ -1099,4 +1099,11 @@
     <string name="stats_model_usage_hit_rate">Hit %1$s</string>
     <string name="stats_model_usage_token_cache_write">Cache write %1$s</string>
     <string name="stats_model_usage_none">—</string>
+    <string name="stats_model_usage_sort_label">Sort: %1$s</string>
+    <string name="stats_model_usage_sort_cost">Cost</string>
+    <string name="stats_model_usage_sort_cache_hit">Cache hit rate</string>
+    <string name="stats_model_usage_sort_input">Input</string>
+    <string name="stats_model_usage_sort_field_desc">Sorted by %1$s; tap to switch to the next field</string>
+    <string name="stats_model_usage_sort_to_asc">Currently descending; tap for ascending</string>
+    <string name="stats_model_usage_sort_to_desc">Currently ascending; tap for descending</string>
 </resources>

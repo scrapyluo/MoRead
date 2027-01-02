@@ -94,6 +94,7 @@ data class StatsUiState(
     val tags: List<StatsCloudItem> = emptyList(),
     val authors: List<StatsCloudItem> = emptyList(),
     val modelUsage: ModelUsageStats = ModelUsageStats(),
+    val modelSort: ModelUsageSort = ModelUsageSort(),
     val currency: String = "USD",
     val widgets: StatsWidgets = StatsWidgets(),
     val today: LocalDate = LocalDate.now()
@@ -129,6 +130,7 @@ class StatsViewModel @Inject constructor(
     settingsRepository: ReaderSettingsRepository
 ) : ViewModel() {
     private val selection = MutableStateFlow(StatsSelection(StatsPeriod.MONTH, LocalDate.now()))
+    private val modelSort = MutableStateFlow(ModelUsageSort())
     private val library = combine(libraryRepository.observeAllReadingDays(),
         libraryRepository.observeBooksIncludingRemoved()) { days, books -> days to books }
     private val counts = combine(chatDao.observeUserMessageCount(), noteDao.observeCount(), annotationDao.observeCount()) {
@@ -144,15 +146,17 @@ class StatsViewModel @Inject constructor(
         aiProviderRepository.observeModels(),
         settingsRepository.usagePriceCurrency
     ) { daily, models, currency -> ModelUsageInput(daily, models, currency) }
-    private val widgetsAndModelUsage = combine(statsSettings.widgets, modelUsage) { widgets, usage -> widgets to usage }
+    private val widgetsAndModelUsage = combine(statsSettings.widgets, modelUsage, modelSort) { widgets, usage, sort ->
+        Triple(widgets, usage, sort)
+    }
 
     val uiState = combine(library, counts, tags, hours, widgetsAndModelUsage) { library, counts, tags, selected, widgetsAndUsage ->
-        val (widgets, usage) = widgetsAndUsage
+        val (widgets, usage, sort) = widgetsAndUsage
         val today = LocalDate.now()
         buildStatsState(library.first, library.second, counts.first, counts.second, selected.first,
             today = today, hours = selected.second, tags = tags.first, tagRefs = tags.second,
-            modelUsage = buildModelUsageStats(usage.daily, selected.first, today, ModelPriceLookup(usage.models)),
-            currency = usage.currency).copy(widgets = widgets)
+            modelUsage = buildModelUsageStats(usage.daily, selected.first, today, ModelPriceLookup(usage.models), sort),
+            modelSort = sort, currency = usage.currency).copy(widgets = widgets)
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -186,6 +190,8 @@ class StatsViewModel @Inject constructor(
     fun setWidgetVisible(widget: StatsWidget, visible: Boolean) { viewModelScope.launch { statsSettings.setVisible(widget, visible) } }
     fun moveWidget(widget: StatsWidget, direction: Int) { viewModelScope.launch { statsSettings.move(widget, direction) } }
     fun resetWidgets() { viewModelScope.launch { statsSettings.reset() } }
+    fun cycleModelSortField() { modelSort.update { it.copy(field = it.field.next()) } }
+    fun toggleModelSortDirection() { modelSort.update { it.copy(ascending = !it.ascending) } }
 }
 
 internal fun buildStatsState(
@@ -199,6 +205,7 @@ internal fun buildStatsState(
     tags: List<BookTagEntity> = emptyList(),
     tagRefs: List<BookTagRefEntity> = emptyList(),
     modelUsage: ModelUsageStats = ModelUsageStats(),
+    modelSort: ModelUsageSort = ModelUsageSort(),
     currency: String = "USD"
 ): StatsUiState {
     val range = statsPeriodRange(selection.period, selection.anchorDate)
@@ -315,6 +322,7 @@ internal fun buildStatsState(
         tags = cloudTags,
         authors = authors,
         modelUsage = modelUsage,
+        modelSort = modelSort,
         currency = currency,
         today = today
     )

@@ -107,7 +107,7 @@ class StatsScreenVisualTest {
     private fun show(
         dark: Boolean = false, input: () -> StatsUiState = { fixture }, onDay: (LocalDate) -> Unit = {},
         onVisible: (StatsWidget, Boolean) -> Unit = { _, _ -> }, onMove: (StatsWidget, Int) -> Unit = { _, _ -> },
-        onDate: (LocalDate) -> Unit = {}
+        onDate: (LocalDate) -> Unit = {}, onCycleModelSort: () -> Unit = {}, onToggleModelSortDirection: () -> Unit = {}
     ) {
         val context = ApplicationProvider.getApplicationContext<Application>()
         input().monthTimeline.flatMap { it.books }.mapNotNull { it.book.coverPath }.distinct().forEach { path ->
@@ -118,7 +118,8 @@ class StatsScreenVisualTest {
             val view = LocalView.current
             SideEffect { root = view.rootView }
             MoReadTheme(AppearanceSettings(themeMode = if (dark) ThemeMode.DARK else ThemeMode.LIGHT)) {
-                StatsDashboard(input(), onDay = onDay, onWidgetVisible = onVisible, onMoveWidget = onMove, onDate = onDate)
+                StatsDashboard(input(), onDay = onDay, onWidgetVisible = onVisible, onMoveWidget = onMove, onDate = onDate,
+                    onCycleModelSort = onCycleModelSort, onToggleModelSortDirection = onToggleModelSortDirection)
             }
         }
     }
@@ -250,6 +251,33 @@ class StatsScreenVisualTest {
         compose.onNodeWithText("claude-haiku-5-5").assertIsDisplayed()
         compose.onNodeWithText(context.getString(com.mozhi.reader.R.string.stats_model_usage_cache_hit)).assertIsDisplayed()
         capture("stats-models-light.png")
+    }
+
+    @Test fun modelUsageSortControlCyclesFieldAndDirection() {
+        val live = mutableStateOf(fixture)
+        show(input = { live.value }, onCycleModelSort = {
+            live.value = live.value.copy(modelSort = live.value.modelSort.copy(field = live.value.modelSort.field.next()))
+        }, onToggleModelSortDirection = {
+            live.value = live.value.copy(modelSort = live.value.modelSort.copy(ascending = !live.value.modelSort.ascending))
+        })
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val title = context.getString(com.mozhi.reader.R.string.stats_model_usage_title)
+        compose.onNodeWithTag("stats-list").performScrollToNode(hasTestTag("stats-card-$title"))
+        fun sortLabel(fieldRes: Int) = context.getString(
+            com.mozhi.reader.R.string.stats_model_usage_sort_label,
+            context.getString(fieldRes)
+        )
+        val costLabel = sortLabel(com.mozhi.reader.R.string.stats_model_usage_sort_cost)
+        compose.onNodeWithText(costLabel).assertIsDisplayed().performClick()
+        val hitLabel = sortLabel(com.mozhi.reader.R.string.stats_model_usage_sort_cache_hit)
+        compose.onNodeWithText(hitLabel).assertIsDisplayed().performClick()
+        val inputLabel = sortLabel(com.mozhi.reader.R.string.stats_model_usage_sort_input)
+        compose.onNodeWithText(inputLabel).assertIsDisplayed()
+        compose.onNodeWithContentDescription(context.getString(com.mozhi.reader.R.string.stats_model_usage_sort_to_asc))
+            .assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription(context.getString(com.mozhi.reader.R.string.stats_model_usage_sort_to_desc))
+            .assertIsDisplayed()
+        capture("stats-models-sort-light.png")
     }
 
     @Test @Config(qualifiers = "w1176dp-h960dp-mdpi")

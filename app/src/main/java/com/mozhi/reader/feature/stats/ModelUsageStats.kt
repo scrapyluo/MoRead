@@ -5,6 +5,17 @@ import com.mozhi.reader.core.usage.ModelUsageDailyEntity
 import com.mozhi.reader.core.usage.UsageBreakdown
 import java.time.LocalDate
 
+enum class ModelUsageSortField {
+    COST, CACHE_HIT_RATE, INPUT_TOKENS;
+
+    fun next(): ModelUsageSortField = entries[(ordinal + 1) % entries.size]
+}
+
+data class ModelUsageSort(
+    val field: ModelUsageSortField = ModelUsageSortField.COST,
+    val ascending: Boolean = false
+)
+
 data class ModelUsageStat(
     val modelName: String,
     val providerName: String,
@@ -35,7 +46,8 @@ internal fun buildModelUsageStats(
     daily: List<ModelUsageDailyEntity>,
     selection: StatsSelection,
     today: LocalDate = LocalDate.now(),
-    priceLookup: ModelPriceLookup? = null
+    priceLookup: ModelPriceLookup? = null,
+    sort: ModelUsageSort = ModelUsageSort()
 ): ModelUsageStats {
     val range = statsPeriodRange(selection.period, selection.anchorDate)
     val rows = daily.filter {
@@ -55,12 +67,18 @@ internal fun buildModelUsageStats(
             estimatedCost = priceLookup?.estimate(tokens, modelId, key.second),
             cacheHitRate = cacheHitRate(tokens)
         )
-    }.sortedWith(
-        compareByDescending<ModelUsageStat> { it.totalTokenCount ?: 0L }
-            .thenByDescending { it.calls }
-            .thenBy { it.modelName }
-            .thenBy { it.providerName }
-    )
+    }.sortedWith { a, b ->
+        val av = sortValue(a, sort.field)
+        val bv = sortValue(b, sort.field)
+        val primary = when {
+            av == null && bv == null -> 0
+            av == null -> 1
+            bv == null -> -1
+            else -> av.compareTo(bv).let { if (sort.ascending) it else -it }
+        }
+        if (primary != 0) primary else compareValuesBy(a, b,
+            { -(it.totalTokenCount ?: 0L) }, { -it.calls }, { it.modelName }, { it.providerName })
+    }
 
     val totalTokens = rows.fold(UsageBreakdown.Empty) { acc, row -> acc.plus(row.breakdown) }
     val priced = models.filter { it.tokens.hasUsage }
@@ -96,4 +114,30 @@ internal fun cacheHitRate(tokens: UsageBreakdown): Double? {
 internal fun UsageBreakdown.summedTokenCount(): Long? {
     val buckets = listOfNotNull(inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens)
     return if (buckets.isNotEmpty()) buckets.sum() else totalTokens
+}
+
+private fun sortValue(stat: ModelUsageStat, field: ModelUsageSortField): Double? = when (field) {
+    ModelUsageSortField.COST -> stat.estimatedCost
+    ModelUsageSortField.CACHE_HIT_RATE -> stat.cacheHitRate
+    ModelUsageSortField.INPUT_TOKENS -> stat.tokens.inputTokens?.toDouble()
+}
+
+/** Fill ratio (0..1) of the row bar for the active sort field; 0 when the value is missing. */
+internal fun modelUsageBarRatio(
+    stat: ModelUsageStat,
+    field: ModelUsageSortField,
+    maxCost: Double?,
+    maxInput: Long?
+): Float = when (field) {
+    ModelUsageSortField.COST -> {
+        val value = stat.estimatedCost
+        if (value == null || maxCost == null || maxCost <= 0.0) 0f
+        else (value / maxCost).toFloat().coerceIn(0f, 1f)
+    }
+    ModelUsageSortField.CACHE_HIT_RATE -> (stat.cacheHitRate ?: 0.0).toFloat().coerceIn(0f, 1f)
+    ModelUsageSortField.INPUT_TOKENS -> {
+        val value = stat.tokens.inputTokens
+        if (value == null || maxInput == null || maxInput <= 0L) 0f
+        else (value.toDouble() / maxInput).toFloat().coerceIn(0f, 1f)
+    }
 }

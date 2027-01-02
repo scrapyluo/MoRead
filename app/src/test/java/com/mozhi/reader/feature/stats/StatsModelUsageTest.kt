@@ -117,6 +117,60 @@ class StatsModelUsageTest {
         assertNull(unpriced.estimatedCost)
     }
 
+    @Test fun sortFieldAndDirectionPlaceMissingValuesLast() {
+        val sortRows = listOf(
+            ModelUsageDailyEntity(
+                epochDay = day(today), providerName = "P", modelName = "m1", kind = ModelUsageKind.CHAT,
+                modelId = 3, calls = 1, inputTokens = 1_000, outputTokens = 100, cacheReadTokens = 100
+            ),
+            ModelUsageDailyEntity(
+                epochDay = day(today), providerName = "P", modelName = "m2", kind = ModelUsageKind.CHAT,
+                modelId = 3, calls = 1, inputTokens = 100, outputTokens = 1_000, cacheReadTokens = 100
+            ),
+            ModelUsageDailyEntity(
+                epochDay = day(today), providerName = "P", modelName = "m3", kind = ModelUsageKind.CHAT,
+                calls = 1, outputTokens = 50
+            ),
+            ModelUsageDailyEntity(
+                epochDay = day(today), providerName = "P", modelName = "m4", kind = ModelUsageKind.CHAT,
+                modelId = 3, calls = 1, inputTokens = 500
+            )
+        )
+        fun names(field: ModelUsageSortField, ascending: Boolean) = buildModelUsageStats(
+            sortRows, StatsSelection(StatsPeriod.DAY, today), today, lookup, ModelUsageSort(field, ascending)
+        ).models.map { it.modelName }
+
+        assertEquals(listOf("m2", "m1", "m4", "m3"), names(ModelUsageSortField.COST, false))
+        assertEquals(listOf("m4", "m1", "m2", "m3"), names(ModelUsageSortField.COST, true))
+        assertEquals(listOf("m2", "m1", "m4", "m3"), names(ModelUsageSortField.CACHE_HIT_RATE, false))
+        assertEquals(listOf("m4", "m1", "m2", "m3"), names(ModelUsageSortField.CACHE_HIT_RATE, true))
+        assertEquals(listOf("m1", "m4", "m2", "m3"), names(ModelUsageSortField.INPUT_TOKENS, false))
+        assertEquals(listOf("m2", "m4", "m1", "m3"), names(ModelUsageSortField.INPUT_TOKENS, true))
+    }
+
+    @Test fun sortFieldCyclesAndBarRatioFollowsSortField() {
+        assertEquals(
+            listOf(ModelUsageSortField.CACHE_HIT_RATE, ModelUsageSortField.INPUT_TOKENS, ModelUsageSortField.COST),
+            ModelUsageSortField.entries.map { it.next() }
+        )
+        val stat = ModelUsageStat(
+            modelName = "m", providerName = "P", calls = 1, usageMissingCalls = 0,
+            tokens = UsageBreakdown(inputTokens = 500, outputTokens = 100),
+            estimatedCost = 0.25, cacheHitRate = 0.4
+        )
+        val missing = stat.copy(
+            tokens = UsageBreakdown(), estimatedCost = null, cacheHitRate = null
+        )
+        assertEquals(0.5f, modelUsageBarRatio(stat, ModelUsageSortField.COST, maxCost = 0.5, maxInput = 1_000), 1e-6f)
+        assertEquals(0.4f, modelUsageBarRatio(stat, ModelUsageSortField.CACHE_HIT_RATE, maxCost = 0.5, maxInput = 1_000), 1e-6f)
+        assertEquals(0.5f, modelUsageBarRatio(stat, ModelUsageSortField.INPUT_TOKENS, maxCost = 0.5, maxInput = 1_000), 1e-6f)
+        assertEquals(0f, modelUsageBarRatio(missing, ModelUsageSortField.COST, 0.5, 1_000), 0f)
+        assertEquals(0f, modelUsageBarRatio(missing, ModelUsageSortField.CACHE_HIT_RATE, 0.5, 1_000), 0f)
+        assertEquals(0f, modelUsageBarRatio(missing, ModelUsageSortField.INPUT_TOKENS, 0.5, 1_000), 0f)
+        assertEquals(0f, modelUsageBarRatio(stat, ModelUsageSortField.COST, maxCost = 0.0, maxInput = 1_000), 0f)
+        assertEquals(0f, modelUsageBarRatio(stat, ModelUsageSortField.INPUT_TOKENS, maxCost = 0.5, maxInput = 0L), 0f)
+    }
+
     @Test fun missingUsageCountsAndTotalTokenFallback() {
         val data = listOf(
             ModelUsageDailyEntity(
