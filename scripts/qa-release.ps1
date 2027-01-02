@@ -104,8 +104,9 @@ function Select-KeptQaReleases {
     return @($kept | Where-Object { $_ })
 }
 
-# Deletes GitHub QA releases beyond the newest $QaKeepReleases (never touches non-QA releases).
-function Remove-OldGithubReleases {
+# Removes APK assets from GitHub QA releases beyond the newest $QaKeepReleases.
+# Release bodies are kept so the GitHub feed (used as fallback) still has full update history.
+function Remove-OldGithubAssets {
     param([string]$Curl, [string]$Token, [string]$Api, [string]$CurrentTag = "")
     $listed = & $Curl -sS --max-time 30 `
         -H "Authorization: Bearer $Token" `
@@ -119,19 +120,22 @@ function Remove-OldGithubReleases {
         foreach ($old in $allReleases) {
             if ($old.tag_name -notmatch '-qa\.\d+$') { continue }
             if ($keepTags -contains $old.tag_name) { continue }
-            & $Curl -sS --max-time 30 -X DELETE `
-                -H "Authorization: Bearer $Token" `
-                -H "Accept: application/vnd.github+json" `
-                -H "X-GitHub-Api-Version: 2022-11-28" `
-                "$Api/releases/$($old.id)" | Out-Null
-            if ($LASTEXITCODE -eq 0) {
-                Write-Host "GitHub: pruned old release $($old.tag_name)"
-            } else {
-                Write-Host "GitHub: failed to prune $($old.tag_name)"
+            foreach ($asset in @($old.assets)) {
+                if (-not $asset -or -not $asset.id) { continue }
+                & $Curl -sS --max-time 30 -X DELETE `
+                    -H "Authorization: Bearer $Token" `
+                    -H "Accept: application/vnd.github+json" `
+                    -H "X-GitHub-Api-Version: 2022-11-28" `
+                    "$Api/releases/assets/$($asset.id)" | Out-Null
+                if ($LASTEXITCODE -eq 0) {
+                    Write-Host "GitHub: removed old APK asset $($old.tag_name)/$($asset.name)"
+                } else {
+                    Write-Host "GitHub: failed to remove asset $($old.tag_name)/$($asset.name)"
+                }
             }
         }
     } catch {
-        Write-Host "GitHub: skipping old release cleanup: $_"
+        Write-Host "GitHub: skipping old asset cleanup: $_"
     }
 }
 
@@ -262,8 +266,23 @@ function Publish-GiteeRelease {
         } catch { }
     }
     $all = @($entry) + @($entries | Where-Object { $_.tag_name -ne $Tag })
-    # Keep the feed in sync with the retained releases (current + previous two).
-    $all = @(Select-KeptQaReleases -Releases $all -CurrentTag $Tag)
+    # Keep every feed entry for the full update history; only the newest releases keep APK assets.
+    $keptTags = @($Tag)
+    $listedReleases = & $Curl -sS --max-time 30 "$api/releases?access_token=$Token&per_page=100"
+    if ($LASTEXITCODE -eq 0 -and $listedReleases) {
+        try {
+            $currentReleases = @((($listedReleases -join "`n") | ConvertFrom-Json))
+            $keptTags = @(Select-KeptQaReleases -Releases $currentReleases -CurrentTag $Tag | ForEach-Object { $_.tag_name })
+        } catch { }
+    }
+    foreach ($item in $all) {
+        if ($keptTags -contains $item.tag_name) { continue }
+        if ($item -is [System.Collections.IDictionary]) {
+            $item['assets'] = @()
+        } else {
+            $item.assets = @()
+        }
+    }
     $items = @($all | ForEach-Object { ($_ | ConvertTo-Json -Depth 8 -Compress) })
     $json = "[" + ($items -join ",") + "]"
     $base64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))
@@ -301,7 +320,7 @@ if ($PruneOnly) {
         $ghToken = $env:GITHUB_TOKEN
         if (-not $ghToken) { $ghToken = $env:GH_TOKEN }
         if ($ghToken) {
-            Remove-OldGithubReleases -Curl $pruneCurl -Token $ghToken -Api "https://api.github.com/repos/$Repo"
+            Remove-OldGithubAssets -Curl $pruneCurl -Token $ghToken -Api "https://api.github.com/repos/$Repo"
         } else {
             Write-Host "GitHub: GITHUB_TOKEN is not set; skipping cleanup."
         }
@@ -431,8 +450,8 @@ if (-not $SkipGitHub) {
             if ($LASTEXITCODE -ne 0) { throw "Uploading the APK failed: $(($uploaded -join "`n"))" }
             Write-Host "GitHub: $($release.html_url)"
         }
-        # Delete older GitHub QA releases (current + previous two are kept).
-        Remove-OldGithubReleases -Curl $curl -Token $token -Api $api -CurrentTag $tag
+        # Keep old release bodies for history; remove their APK assets (current + previous two keep assets).
+        Remove-OldGithubAssets -Curl $curl -Token $token -Api $api -CurrentTag $tag
     } else {
         $encodedTitle = [uri]::EscapeDataString($title)
         $encodedBody = [uri]::EscapeDataString($Notes)
