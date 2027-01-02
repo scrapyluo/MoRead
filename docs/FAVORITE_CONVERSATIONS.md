@@ -80,7 +80,7 @@ Token 存在 `ApiKeyStore`（别名 `cloud_repo_token`），与「API 追踪」�
 
 ## 未来：书籍上云与书架本地/云端区分
 
-当前只预留，不实现：
+当前只预留，不实现；详细实现指南见 [CLOUD_BOOKS_PLAN.md](CLOUD_BOOKS_PLAN.md)。
 
 - `<root>/books/<bookKey>/` 与收藏同级；`book.json` 复用 `BookDescriptor`；
 - 同一套 `CloudRepoSettingsStore` + `GitHubRepoClient` 可被未来的 `CloudBookRepository` 复用；
