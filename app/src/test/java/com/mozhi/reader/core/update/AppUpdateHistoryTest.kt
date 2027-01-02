@@ -27,6 +27,18 @@ class AppUpdateHistoryTest {
     }
 
     @Test
+    fun updateFeedCandidatesKeepPrimaryThenFallbackWithoutDuplicates() {
+        assertEquals(
+            listOf("https://gitee.example/releases.json", "https://api.github.com/releases"),
+            updateFeedUrls(
+                "https://gitee.example/releases.json",
+                " https://api.github.com/releases, ,https://gitee.example/releases.json"
+            )
+        )
+        assertEquals(listOf("https://api.github.com/releases"), updateFeedUrls("https://api.github.com/releases", ""))
+    }
+
+    @Test
     fun formatsIsoDateOnlyWhenValid() {
         assertEquals("2027-01-02", formatHistoryDate("2027-01-02T08:30:21Z"))
         assertNull(formatHistoryDate(""))

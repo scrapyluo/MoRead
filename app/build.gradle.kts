@@ -42,9 +42,16 @@ val qaBuildNumber = providers.gradleProperty("moreadQaBuild").orNull?.toIntOrNul
 val qaVersionCodeBase = 1_000_000
 val baseVersionCode = 90
 val baseVersionName = "1.6.0"
+val qaGithubUpdateReleasesApi = "https://api.github.com/repos/scrapyluo/MoRead/releases?per_page=10"
 val updateReleasesApi = providers.gradleProperty("moreadUpdateFeed").orNull?.takeIf(String::isNotBlank)
-    ?: if (qaDebug) "https://api.github.com/repos/scrapyluo/MoRead/releases?per_page=10"
+    ?: if (qaDebug) qaGithubUpdateReleasesApi
     else "https://api.github.com/repos/ovo066/MoRead/releases?per_page=10"
+// QA 包覆盖成 Gitee 更新源时保留 GitHub Releases 作为备用源；任一源失败自动尝试下一个。
+val updateReleasesApiFallbacks = if (qaDebug && updateReleasesApi != qaGithubUpdateReleasesApi) {
+    qaGithubUpdateReleasesApi
+} else {
+    ""
+}
 
 android {
     namespace = "com.mozhi.reader"
@@ -61,6 +68,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
         buildConfigField("String", "UPDATE_RELEASES_API", "\"$updateReleasesApi\"")
+        buildConfigField("String", "UPDATE_RELEASES_API_FALLBACKS", "\"$updateReleasesApiFallbacks\"")
 
         javaCompileOptions {
             annotationProcessorOptions {

@@ -221,14 +221,33 @@ class AppUpdateRepository @Inject constructor(
         outputFile(release).takeIf { it.isFile && runCatching { verifyDownloadedApk(it) }.isSuccess }
 
     private fun fetchReleases(): List<GitHubRelease> {
+        val urls = updateFeedUrls(
+            BuildConfig.UPDATE_RELEASES_API,
+            BuildConfig.UPDATE_RELEASES_API_FALLBACKS
+        )
+        val errors = mutableListOf<String>()
+        urls.forEach { url ->
+            try {
+                return fetchReleasesFrom(url)
+            } catch (error: Throwable) {
+                errors += error.message ?: "请求失败"
+            }
+        }
+        error(errors.distinct().joinToString("；").ifBlank { "未配置更新源" })
+    }
+
+    private fun fetchReleasesFrom(url: String): List<GitHubRelease> {
         val request = Request.Builder()
             // 正式包查官方仓库；可并存安装的 QA 包查自己的更新源（见 app/build.gradle.kts）。
-            .url(BuildConfig.UPDATE_RELEASES_API)
+            .url(url)
             .header("Accept", "application/vnd.github+json")
             .header("User-Agent", "MoRead/${BuildConfig.VERSION_NAME}")
             .build()
         httpClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) error("GitHub 返回 ${response.code}")
+            if (!response.isSuccessful) {
+                val source = if (url.contains("gitee.com", ignoreCase = true)) "Gitee" else "GitHub"
+                error("$source 返回 ${response.code}")
+            }
             return UPDATE_JSON.decodeFromString(
                 ListSerializer(GitHubRelease.serializer()),
                 response.body.string()
@@ -363,6 +382,13 @@ class AppUpdateRepository @Inject constructor(
 }
 
 private val UPDATE_JSON = Json { ignoreUnknownKeys = true }
+
+/** 更新源候选顺序：主源在前，备用源按逗号分隔并去重。 */
+internal fun updateFeedUrls(primary: String, fallbacks: String): List<String> =
+    (listOf(primary) + fallbacks.split(','))
+        .map(String::trim)
+        .filter(String::isNotBlank)
+        .distinct()
 
 private fun List<AppUpdateRepository.GitHubRelease>.toHistoryEntries(): List<ReleaseHistoryEntry> =
     filterNot { it.draft }
