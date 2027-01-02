@@ -1,5 +1,9 @@
 package com.mozhi.reader.core.usage
 
+import androidx.room.withTransaction
+import com.mozhi.reader.core.database.MoReadDatabase
+import java.time.Instant
+import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -9,11 +13,15 @@ import kotlinx.coroutines.flow.flowOf
 /** Always-on local ledger of model calls; keeps the latest [MAX_RECORDS] rows. */
 @Singleton
 class ModelUsageRepository @Inject constructor(
+    private val database: MoReadDatabase,
     private val dao: ModelUsageDao
 ) {
     private val insertsSincePrune = AtomicInteger(0)
 
     val recent: Flow<List<ModelUsageRecord>> = dao.observeRecent(MAX_RECORDS)
+
+    /** Long-lived daily rollup that survives [MAX_RECORDS] pruning. */
+    val daily: Flow<List<ModelUsageDailyEntity>> = dao.observeDaily()
 
     fun observeByConversation(conversationId: Long): Flow<List<ModelUsageRecord>> =
         dao.observeByConversation(conversationId)
@@ -25,7 +33,13 @@ class ModelUsageRepository @Inject constructor(
         if (correlationIds.isEmpty()) flowOf(emptyList()) else dao.observeByCorrelations(correlationIds)
 
     suspend fun insert(record: ModelUsageRecord) {
-        dao.insert(record)
+        val epochDay = Instant.ofEpochMilli(record.createdAt)
+            .atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
+        database.withTransaction {
+            dao.insert(record)
+            val existing = dao.getDaily(epochDay, record.providerName, record.modelName, record.kind)
+            dao.upsertDaily(mergeModelUsageDaily(existing, record, epochDay))
+        }
         // Prune in small batches so the hot path stays cheap.
         if (insertsSincePrune.incrementAndGet() >= PRUNE_EVERY) {
             insertsSincePrune.set(0)
@@ -40,7 +54,10 @@ class ModelUsageRepository @Inject constructor(
     }
 
     suspend fun clear() {
-        dao.clear()
+        database.withTransaction {
+            dao.clear()
+            dao.clearDaily()
+        }
     }
 
     companion object {

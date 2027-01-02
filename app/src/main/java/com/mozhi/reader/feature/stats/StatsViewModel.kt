@@ -2,6 +2,8 @@ package com.mozhi.reader.feature.stats
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mozhi.reader.ai.provider.AiProviderRepository
+import com.mozhi.reader.ai.provider.ModelPriceLookup
 import com.mozhi.reader.core.database.dao.AnnotationDao
 import com.mozhi.reader.core.database.dao.ChatDao
 import com.mozhi.reader.core.database.dao.NoteDao
@@ -12,12 +14,15 @@ import com.mozhi.reader.core.database.entity.ReadingHourlyEntity
 import com.mozhi.reader.core.database.entity.BookTagEntity
 import com.mozhi.reader.core.database.entity.BookTagRefEntity
 import com.mozhi.reader.core.database.entity.tagList
+import com.mozhi.reader.core.datastore.ReaderSettingsRepository
 import com.mozhi.reader.core.datastore.StatsSettingsStore
 import com.mozhi.reader.core.datastore.StatsWidget
 import com.mozhi.reader.core.datastore.StatsWidgets
 import com.mozhi.reader.core.database.entity.BookReadState
 import com.mozhi.reader.core.database.entity.readState
 import com.mozhi.reader.core.library.LibraryRepository
+import com.mozhi.reader.core.usage.ModelUsageDailyEntity
+import com.mozhi.reader.core.usage.ModelUsageRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import javax.inject.Inject
@@ -88,6 +93,9 @@ data class StatsUiState(
     val timeBands: List<StatsTimeBand> = emptyList(),
     val tags: List<StatsCloudItem> = emptyList(),
     val authors: List<StatsCloudItem> = emptyList(),
+    val modelUsage: ModelUsageStats = ModelUsageStats(),
+    val modelSort: ModelUsageSort = ModelUsageSort(),
+    val currency: String = "USD",
     val widgets: StatsWidgets = StatsWidgets(),
     val today: LocalDate = LocalDate.now()
 )
@@ -103,6 +111,12 @@ internal data class StatsSelection(
     val anchorDate: LocalDate
 )
 
+private data class ModelUsageInput(
+    val daily: List<ModelUsageDailyEntity>,
+    val models: List<com.mozhi.reader.core.database.entity.AiModelEntity>,
+    val currency: String
+)
+
 @HiltViewModel
 class StatsViewModel @Inject constructor(
     libraryRepository: LibraryRepository,
@@ -110,9 +124,13 @@ class StatsViewModel @Inject constructor(
     noteDao: NoteDao,
     annotationDao: AnnotationDao,
     shelfOrganizationDao: ShelfOrganizationDao,
-    private val statsSettings: StatsSettingsStore
+    private val statsSettings: StatsSettingsStore,
+    modelUsageRepository: ModelUsageRepository,
+    aiProviderRepository: AiProviderRepository,
+    settingsRepository: ReaderSettingsRepository
 ) : ViewModel() {
     private val selection = MutableStateFlow(StatsSelection(StatsPeriod.MONTH, LocalDate.now()))
+    private val modelSort = MutableStateFlow(ModelUsageSort())
     private val library = combine(libraryRepository.observeAllReadingDays(),
         libraryRepository.observeBooksIncludingRemoved()) { days, books -> days to books }
     private val counts = combine(chatDao.observeUserMessageCount(), noteDao.observeCount(), annotationDao.observeCount()) {
@@ -123,10 +141,22 @@ class StatsViewModel @Inject constructor(
         val range = statsPeriodRange(selected.period, selected.anchorDate)
         libraryRepository.observeReadingHours(range.startEpochDay, range.endEpochDayExclusive).map { selected to it }
     }
+    private val modelUsage = combine(
+        modelUsageRepository.daily,
+        aiProviderRepository.observeModels(),
+        settingsRepository.usagePriceCurrency
+    ) { daily, models, currency -> ModelUsageInput(daily, models, currency) }
+    private val widgetsAndModelUsage = combine(statsSettings.widgets, modelUsage, modelSort) { widgets, usage, sort ->
+        Triple(widgets, usage, sort)
+    }
 
-    val uiState = combine(library, counts, tags, hours, statsSettings.widgets) { library, counts, tags, selected, widgets ->
+    val uiState = combine(library, counts, tags, hours, widgetsAndModelUsage) { library, counts, tags, selected, widgetsAndUsage ->
+        val (widgets, usage, sort) = widgetsAndUsage
+        val today = LocalDate.now()
         buildStatsState(library.first, library.second, counts.first, counts.second, selected.first,
-            hours = selected.second, tags = tags.first, tagRefs = tags.second).copy(widgets = widgets)
+            today = today, hours = selected.second, tags = tags.first, tagRefs = tags.second,
+            modelUsage = buildModelUsageStats(usage.daily, selected.first, today, ModelPriceLookup(usage.models), sort),
+            modelSort = sort, currency = usage.currency).copy(widgets = widgets)
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -160,6 +190,8 @@ class StatsViewModel @Inject constructor(
     fun setWidgetVisible(widget: StatsWidget, visible: Boolean) { viewModelScope.launch { statsSettings.setVisible(widget, visible) } }
     fun moveWidget(widget: StatsWidget, direction: Int) { viewModelScope.launch { statsSettings.move(widget, direction) } }
     fun resetWidgets() { viewModelScope.launch { statsSettings.reset() } }
+    fun cycleModelSortField() { modelSort.update { it.copy(field = it.field.next()) } }
+    fun toggleModelSortDirection() { modelSort.update { it.copy(ascending = !it.ascending) } }
 }
 
 internal fun buildStatsState(
@@ -171,7 +203,10 @@ internal fun buildStatsState(
     today: LocalDate = LocalDate.now(),
     hours: List<ReadingHourlyEntity> = emptyList(),
     tags: List<BookTagEntity> = emptyList(),
-    tagRefs: List<BookTagRefEntity> = emptyList()
+    tagRefs: List<BookTagRefEntity> = emptyList(),
+    modelUsage: ModelUsageStats = ModelUsageStats(),
+    modelSort: ModelUsageSort = ModelUsageSort(),
+    currency: String = "USD"
 ): StatsUiState {
     val range = statsPeriodRange(selection.period, selection.anchorDate)
     val byDay = days
@@ -286,6 +321,9 @@ internal fun buildStatsState(
         timeBands = timeBands,
         tags = cloudTags,
         authors = authors,
+        modelUsage = modelUsage,
+        modelSort = modelSort,
+        currency = currency,
         today = today
     )
 }

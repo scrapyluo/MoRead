@@ -1012,4 +1012,50 @@ object DatabaseMigrations {
         }
     }
 
+    val Migration38To39 = object : Migration(38, 39) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `model_usage_daily` (
+                    `epochDay` INTEGER NOT NULL,
+                    `providerName` TEXT NOT NULL,
+                    `modelName` TEXT NOT NULL,
+                    `kind` TEXT NOT NULL,
+                    `modelId` INTEGER,
+                    `calls` INTEGER NOT NULL,
+                    `usageMissingCalls` INTEGER NOT NULL,
+                    `inputTokens` INTEGER,
+                    `outputTokens` INTEGER,
+                    `cacheReadTokens` INTEGER,
+                    `cacheWriteTokens` INTEGER,
+                    `cacheWriteShortTokens` INTEGER,
+                    `cacheWriteLongTokens` INTEGER,
+                    `reasoningTokens` INTEGER,
+                    `totalTokens` INTEGER,
+                    PRIMARY KEY(`epochDay`, `providerName`, `modelName`, `kind`)
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_model_usage_daily_epochDay` ON `model_usage_daily` (`epochDay`)")
+            // Backfill from the retained ledger; SQLite SUM keeps NULL when every row is NULL.
+            db.execSQL(
+                """
+                INSERT OR REPLACE INTO `model_usage_daily` (
+                    `epochDay`, `providerName`, `modelName`, `kind`, `modelId`, `calls`, `usageMissingCalls`,
+                    `inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens`,
+                    `cacheWriteShortTokens`, `cacheWriteLongTokens`, `reasoningTokens`, `totalTokens`
+                )
+                SELECT
+                    CAST(julianday(date(`createdAt` / 1000, 'unixepoch', 'localtime')) - julianday('1970-01-01') AS INTEGER),
+                    `providerName`, `modelName`, `kind`, MAX(`modelId`), COUNT(*),
+                    SUM(CASE WHEN `usageMissing` = 1 THEN 1 ELSE 0 END),
+                    SUM(`inputTokens`), SUM(`outputTokens`), SUM(`cacheReadTokens`), SUM(`cacheWriteTokens`),
+                    SUM(`cacheWriteShortTokens`), SUM(`cacheWriteLongTokens`), SUM(`reasoningTokens`), SUM(`totalTokens`)
+                FROM `model_usage_records`
+                GROUP BY 1, `providerName`, `modelName`, `kind`
+                """.trimIndent()
+            )
+        }
+    }
+
 }

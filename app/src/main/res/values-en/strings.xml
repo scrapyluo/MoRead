@@ -1057,7 +1057,7 @@
     <string name="usage_log_empty_disabled">Recording is off; new model calls will appear here once enabled.</string>
     <string name="usage_log_list_summary">Latest %1$d · newest first · tap to expand · cost estimated from model prices</string>
     <string name="usage_log_clear_title">Clear usage records</string>
-    <string name="usage_log_clear_message">This permanently deletes all %1$d records.</string>
+    <string name="usage_log_clear_message">This permanently deletes all %1$d records and the model usage stats rollup.</string>
     <string name="usage_log_clear_confirm">Clear</string>
     <string name="usage_log_cancel">Cancel</string>
     <string name="usage_log_streaming">Streaming</string>
@@ -1084,4 +1084,26 @@
     <string name="usage_log_error">Error</string>
     <string name="usage_log_raw_usage">Raw usage JSON</string>
     <string name="usage_log_prompt_note">%1$s (prompt: %2$s chars; system %3$d + user %4$d)</string>
+    <string name="stats_model_usage_title">Model usage</string>
+    <string name="stats_model_usage_subtitle">Model calls and tokens this period</string>
+    <string name="stats_model_usage_calls">Calls</string>
+    <string name="stats_model_usage_tokens">Total tokens</string>
+    <string name="stats_model_usage_cache_hit">Cache hit rate</string>
+    <string name="stats_model_usage_cost">Est. cost</string>
+    <string name="stats_model_usage_empty">No model calls in this period yet.</string>
+    <string name="stats_model_usage_empty_hint">See Settings → Model usage for call details.</string>
+    <string name="stats_model_usage_missing_usage">%1$d calls did not return usage</string>
+    <string name="stats_model_usage_footnote">Based on the local model usage rollup; turning off recording or clearing data excludes later calls.</string>
+    <string name="stats_model_usage_calls_count">%1$d calls</string>
+    <string name="stats_model_usage_provider_calls">%1$s · %2$d calls</string>
+    <string name="stats_model_usage_hit_rate">Hit %1$s</string>
+    <string name="stats_model_usage_token_cache_write">Cache write %1$s</string>
+    <string name="stats_model_usage_none">—</string>
+    <string name="stats_model_usage_sort_label">Sort: %1$s</string>
+    <string name="stats_model_usage_sort_cost">Cost</string>
+    <string name="stats_model_usage_sort_cache_hit">Cache hit rate</string>
+    <string name="stats_model_usage_sort_input">Input</string>
+    <string name="stats_model_usage_sort_field_desc">Sorted by %1$s; tap to switch to the next field</string>
+    <string name="stats_model_usage_sort_to_asc">Currently descending; tap for ascending</string>
+    <string name="stats_model_usage_sort_to_desc">Currently ascending; tap for descending</string>
 </resources>
