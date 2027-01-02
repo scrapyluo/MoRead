@@ -105,6 +105,7 @@ import com.mozhi.reader.feature.reader.ReaderScreen
 import com.mozhi.reader.feature.reader.stage.StageScreen
 import com.mozhi.reader.feature.reader.stage.StageViewModel
 import com.mozhi.reader.feature.settings.AboutSettingsScreen
+import com.mozhi.reader.feature.settings.UpdateHistoryScreen
 import com.mozhi.reader.feature.settings.AiAndCompanionSettingsScreen
 import com.mozhi.reader.feature.settings.AiServiceScreen
 import com.mozhi.reader.feature.settings.AnnotationPromptSettingsScreen
@@ -444,8 +445,12 @@ fun MoReadApp(
                 settingsComposable("settings-about", navController) {
                     AboutSettingsScreen(
                         onBack = navController::popBackStack,
-                        onOpenApiLog = { navController.navigate("api-log") }
+                        onOpenApiLog = { navController.navigate("api-log") },
+                        onOpenUpdateHistory = { navController.navigate("update-history") }
                     )
+                }
+                settingsComposable("update-history", navController) {
+                    UpdateHistoryScreen(onBack = navController::popBackStack)
                 }
                 settingsComposable("ai-services", navController) { entry ->
                     // AI 服务与设置页共用同一个热状态，避免推入二级页时重新订阅数据库，

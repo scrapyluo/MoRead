@@ -335,12 +335,13 @@ fun ReadingAppearanceSettingsScreen(
 @Composable
 fun AboutSettingsScreen(
     onBack: () -> Unit,
-    onOpenApiLog: () -> Unit
+    onOpenApiLog: () -> Unit,
+    onOpenUpdateHistory: () -> Unit = {}
 ) {
     MoReadSecondaryPage(title = stringResource(R.string.settings_about), onBack = onBack) {
         item {
             MoReadSection(title = stringResource(R.string.settings_section_app), icon = Icons.Outlined.Info) {
-                AppUpdateCard()
+                AppUpdateCard(onOpenHistory = onOpenUpdateHistory)
                 MoReadRowDivider()
                 MoReadRow(
                     icon = Icons.Outlined.BugReport,

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.mozhi.reader.core.update.AppUpdateDownloadService
 import com.mozhi.reader.core.update.AppUpdateRepository
 import com.mozhi.reader.core.update.AppUpdateState
+import com.mozhi.reader.core.update.ReleaseHistoryState
 import com.mozhi.reader.core.update.UpdatePreferencesStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -13,6 +14,7 @@ import java.io.File
 import javax.inject.Inject
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
@@ -40,6 +42,8 @@ class AppUpdateViewModel @Inject constructor(
         AppUpdateUiState(update, auto)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppUpdateUiState())
 
+    val history: StateFlow<ReleaseHistoryState> = repository.history
+
     private val eventChannel = Channel<AppUpdateEvent>(Channel.BUFFERED)
     val events = eventChannel.receiveAsFlow()
 
@@ -55,6 +59,11 @@ class AppUpdateViewModel @Inject constructor(
 
     fun checkNow() {
         viewModelScope.launch { repository.check(force = true) }
+    }
+
+    /** 更新历史页进入时刷新（请求失败会由仓库回退到本地缓存）。 */
+    fun loadHistory() {
+        viewModelScope.launch { repository.loadHistory(force = true) }
     }
 
     fun downloadOrInstall() {
