@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,8 +20,15 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.IosShare
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -31,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,13 +51,20 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import android.widget.Toast
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.mozhi.reader.R
 import com.mozhi.reader.core.database.entity.ConversationEntity
+import com.mozhi.reader.core.database.entity.FavoriteConversationEntity
 import com.mozhi.reader.core.database.entity.MessageEntity
+import com.mozhi.reader.core.favorites.FavoriteEvent
+import com.mozhi.reader.feature.companion.FavoritesViewModel
 import com.mozhi.reader.ui.components.blockSheetDrag
 import java.io.File
 import java.text.SimpleDateFormat
@@ -65,10 +81,25 @@ internal fun CompanionConversationSheet(
     onNewConversation: () -> Unit,
     onSelectConversation: (Long) -> Unit,
     onRenameConversation: (ConversationEntity) -> Unit,
-    onDeleteConversation: (ConversationEntity) -> Unit
+    onDeleteConversation: (ConversationEntity) -> Unit,
+    onOpenFavorite: (String) -> Unit = {},
+    favoritesViewModel: FavoritesViewModel = hiltViewModel()
 ) {
     // 存 id 而非实体：系统文件选择器期间若发生配置变更，弹窗要能按 id 原样恢复并接住回传结果。
     var exportingId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var tab by rememberSaveable { mutableStateOf(0) }
+    var menuForId by remember { mutableStateOf<Long?>(null) }
+    var actionConversation by remember { mutableStateOf<ConversationEntity?>(null) }
+    var unfavoriteTarget by remember { mutableStateOf<FavoriteConversationEntity?>(null) }
+    val favoritesState by favoritesViewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    LaunchedEffect(favoritesViewModel) {
+        favoritesViewModel.events.collect { event ->
+            if (event is FavoriteEvent.Message) {
+                Toast.makeText(context, event.text, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
     MoReadBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -84,6 +115,18 @@ internal fun CompanionConversationSheet(
                     Text("新会话")
                 }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = tab == 0,
+                    onClick = { tab = 0 },
+                    label = { Text("本地") }
+                )
+                FilterChip(
+                    selected = tab == 1,
+                    onClick = { tab = 1 },
+                    label = { Text("收藏") }
+                )
+            }
             val formatter = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
             val conversationListState = rememberLazyListState()
             LazyColumn(
@@ -92,52 +135,154 @@ internal fun CompanionConversationSheet(
                     .blockSheetDrag(conversationListState)
                     .padding(bottom = 24.dp)
             ) {
-                items(conversations, key = { it.id }) { conversation ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onSelectConversation(conversation.id) }
-                            .padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                if (tab == 0) {
+                    items(conversations, key = { it.id }) { conversation ->
+                        val favorite = favoritesState.byConversation[conversation.id]
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelectConversation(conversation.id) }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    conversation.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (conversation.id == activeConversationId) {
+                                        FontWeight.Bold
+                                    } else {
+                                        FontWeight.Normal
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    formatter.format(Date(conversation.updatedAt)),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(onClick = { actionConversation = conversation }) {
+                                Icon(
+                                    if (favorite != null) Icons.Outlined.Star else Icons.Outlined.StarBorder,
+                                    contentDescription = if (favorite != null) "已收藏" else "收藏",
+                                    tint = if (favorite != null) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Box {
+                                IconButton(onClick = { menuForId = conversation.id }) {
+                                    Icon(
+                                        Icons.Outlined.MoreVert,
+                                        contentDescription = "更多",
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = menuForId == conversation.id,
+                                    onDismissRequest = { menuForId = null }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("导出") },
+                                        onClick = {
+                                            menuForId = null
+                                            exportingId = conversation.id
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("重命名") },
+                                        onClick = {
+                                            menuForId = null
+                                            onRenameConversation(conversation)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("删除") },
+                                        onClick = {
+                                            menuForId = null
+                                            onDeleteConversation(conversation)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    item(key = "favorites-toolbar") {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                conversation.title,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = if (conversation.id == activeConversationId) {
-                                    FontWeight.Bold
-                                } else {
-                                    FontWeight.Normal
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                if (favoritesState.configured && favoritesState.hasToken) "远程收藏（按书籍分组）"
+                                else "请先在 设置 → 云端仓库 配置私有仓库",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
                             )
+                            IconButton(
+                                onClick = favoritesViewModel::refresh,
+                                enabled = !favoritesState.refreshing && favoritesState.configured && favoritesState.hasToken
+                            ) {
+                                Icon(Icons.Outlined.Refresh, contentDescription = "刷新收藏", modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                    val favorites = favoritesState.favorites
+                    if (favorites.isEmpty() && !favoritesState.refreshing) {
+                        item(key = "favorites-empty") {
                             Text(
-                                formatter.format(Date(conversation.updatedAt)),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                "还没有收藏的对话。点本地会话右侧的星标即可收藏。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 12.dp)
                             )
                         }
-                        IconButton(onClick = { exportingId = conversation.id }) {
-                            Icon(
-                                Icons.Outlined.IosShare,
-                                contentDescription = stringResource(R.string.companion_export_action),
-                                modifier = Modifier.size(18.dp)
+                    }
+                    val groups = favorites.groupBy { it.bookKey ?: "__library__" }.toList()
+                    groups.forEach { (bookKey, list) ->
+                        item(key = "favorite-header-$bookKey") {
+                            Text(
+                                if (bookKey == "__library__") "书库伴读" else list.firstOrNull()?.bookTitle ?: "未关联书籍",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)
                             )
                         }
-                        IconButton(onClick = { onRenameConversation(conversation) }) {
-                            Icon(
-                                Icons.Outlined.Edit,
-                                contentDescription = "重命名",
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        IconButton(onClick = { onDeleteConversation(conversation) }) {
-                            Icon(
-                                Icons.Outlined.Delete,
-                                contentDescription = "删除",
-                                modifier = Modifier.size(18.dp)
-                            )
+                        items(list, key = { "favorite-${it.favoriteId}" }) { favorite ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onOpenFavorite(favorite.favoriteId) }
+                                    .padding(vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        favorite.title,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val meta = buildString {
+                                        append(favorite.personaName.ifBlank { "伴读" })
+                                        append(" · ").append(favorite.messageCount).append(" 条")
+                                        if (favorite.source == "official-markdown") append(" · 官方导出")
+                                        if (favorite.syncState == FavoriteConversationEntity.STATE_FAILED) append(" · 同步失败")
+                                        if (favorite.syncState == FavoriteConversationEntity.STATE_PENDING_UPLOAD) append(" · 待同步")
+                                    }
+                                    Text(
+                                        meta,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Icon(
+                                    Icons.Outlined.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -147,6 +292,127 @@ internal fun CompanionConversationSheet(
     conversations.firstOrNull { it.id == exportingId }?.let { conversation ->
         ConversationExportDialog(conversation, onDismiss = { exportingId = null })
     }
+    actionConversation?.let { conversation ->
+        val favorite = favoritesState.byConversation[conversation.id]
+        FavoriteActionDialog(
+            conversation = conversation,
+            favorite = favorite,
+            configured = favoritesState.configured && favoritesState.hasToken,
+            onDismiss = { actionConversation = null },
+            onFavorite = {
+                favoritesViewModel.favorite(conversation.id)
+                actionConversation = null
+            },
+            onUpdate = {
+                favorite?.let { favoritesViewModel.update(it.favoriteId) }
+                actionConversation = null
+            },
+            onRetry = {
+                favorite?.let { favoritesViewModel.retry(it.favoriteId) }
+                actionConversation = null
+            },
+            onUnfavorite = {
+                actionConversation = null
+                unfavoriteTarget = favorite
+            },
+            onOpenFavorite = {
+                actionConversation = null
+                favorite?.let { onOpenFavorite(it.favoriteId) }
+            }
+        )
+    }
+    unfavoriteTarget?.let { favorite ->
+        AlertDialog(
+            onDismissRequest = { unfavoriteTarget = null },
+            title = { Text("取消收藏？") },
+            text = { Text("确认后会删除私有仓库里的这条收藏快照，无法恢复。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    unfavoriteTarget = null
+                    favoritesViewModel.unfavorite(favorite.favoriteId)
+                }) { Text("取消收藏", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { unfavoriteTarget = null }) { Text("再想想") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun FavoriteActionDialog(
+    conversation: ConversationEntity,
+    favorite: FavoriteConversationEntity?,
+    configured: Boolean,
+    onDismiss: () -> Unit,
+    onFavorite: () -> Unit,
+    onUpdate: () -> Unit,
+    onRetry: () -> Unit,
+    onUnfavorite: () -> Unit,
+    onOpenFavorite: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (favorite == null) "收藏对话" else "已收藏") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    conversation.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (favorite == null) {
+                    Text(
+                        if (configured) "将把这条对话的完整快照上传到私有仓库，包含文字、思考过程、工具卡片、图片和附件。"
+                        else "请先在 设置 → 云端仓库 配置私有仓库和 Token。",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                } else {
+                    val status = when (favorite.syncState) {
+                        FavoriteConversationEntity.STATE_PENDING_UPLOAD -> "正在同步到云端"
+                        FavoriteConversationEntity.STATE_FAILED -> "上次同步失败：${favorite.lastError ?: "网络错误"}"
+                        else -> "已同步到云端"
+                    }
+                    Text(status, style = MaterialTheme.typography.bodySmall)
+                    if (favorite.sourceUpdatedAt != null && favorite.sourceUpdatedAt < conversation.updatedAt) {
+                        Text(
+                            "本地会话有新的内容，可以更新收藏快照。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (favorite == null) {
+                TextButton(onClick = onFavorite, enabled = configured) { Text("收藏") }
+            } else {
+                Row {
+                    if (favorite.syncState == FavoriteConversationEntity.STATE_FAILED) {
+                        TextButton(onClick = onRetry) { Text("重试") }
+                    } else {
+                        TextButton(onClick = onUpdate) { Text("更新收藏") }
+                    }
+                    TextButton(onClick = onOpenFavorite) { Text("查看") }
+                }
+            }
+        },
+        dismissButton = {
+            if (favorite == null) {
+                TextButton(onClick = onDismiss) { Text("取消") }
+            } else {
+                Row {
+                    TextButton(onClick = onUnfavorite) {
+                        Text("取消收藏", color = MaterialTheme.colorScheme.error)
+                    }
+                    TextButton(onClick = onDismiss) { Text("关闭") }
+                }
+            }
+        }
+    )
 }
 
 @Composable

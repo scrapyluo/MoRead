@@ -979,4 +979,37 @@ object DatabaseMigrations {
         }
     }
 
+
+    val Migration37To38 = object : Migration(37, 38) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `favorite_conversations` (
+                    `favoriteId` TEXT NOT NULL,
+                    `sourceConversationId` INTEGER,
+                    `bookKey` TEXT,
+                    `bookTitle` TEXT,
+                    `title` TEXT NOT NULL,
+                    `personaName` TEXT NOT NULL,
+                    `conversationType` TEXT NOT NULL,
+                    `sourceUpdatedAt` INTEGER,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    `remotePath` TEXT NOT NULL,
+                    `metaSha` TEXT,
+                    `snapshotSha` TEXT,
+                    `syncState` TEXT NOT NULL,
+                    `lastError` TEXT,
+                    `source` TEXT NOT NULL,
+                    `messageCount` INTEGER NOT NULL,
+                    `assetCount` INTEGER NOT NULL,
+                    `complete` INTEGER NOT NULL,
+                    `missingJson` TEXT NOT NULL,
+                    PRIMARY KEY(`favoriteId`)
+                )
+                """.trimIndent()
+            )
+        }
+    }
+
 }

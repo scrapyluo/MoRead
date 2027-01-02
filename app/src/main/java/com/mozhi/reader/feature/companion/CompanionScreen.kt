@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -56,11 +57,12 @@ fun CompanionScreen(
     onCreatePersona: () -> Unit,
     onOpenLibraryChat: () -> Unit = {},
     onOpenStats: () -> Unit = {},
-    viewModel: CompanionViewModel = hiltViewModel()
+    viewModel: CompanionViewModel = hiltViewModel(),
+    onOpenFavorites: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     if (com.mozhi.reader.ui.rememberMoReadWindowWidth() == com.mozhi.reader.ui.MoReadWindowWidth.EXPANDED) {
-        TabletCompanionHome(state, contentPadding, viewModel::activate, onEditPersona, onCreatePersona, onOpenLibraryChat, onOpenStats)
+        TabletCompanionHome(state, contentPadding, viewModel::activate, onEditPersona, onCreatePersona, onOpenLibraryChat, onOpenStats, onOpenFavorites)
         return
     }
 
@@ -84,6 +86,7 @@ fun CompanionScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f).padding(start = 10.dp)
                     )
+                    IconButton(onClick = onOpenFavorites) { Icon(Icons.Outlined.StarBorder, "收藏对话") }
                     IconButton(onClick = onOpenStats) { Icon(Icons.Outlined.CalendarMonth, "陪伴足迹") }
                     IconButton(onClick = onCreatePersona) { Icon(Icons.Outlined.Add, "新建角色") }
                 }

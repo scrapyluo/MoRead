@@ -140,7 +140,8 @@ fun SettingsScreen(
     onOpenVocabulary: () -> Unit = {},
     onOpenReadingReview: () -> Unit = {},
     onOpenLanguage: () -> Unit = onOpenDictionaries,
-    onOpenUsageLog: () -> Unit = {}
+    onOpenUsageLog: () -> Unit = {},
+    onOpenCloudRepo: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     MoReadRootPage(title = stringResource(R.string.nav_settings), contentPadding = contentPadding) {
@@ -199,6 +200,13 @@ fun SettingsScreen(
                     title = stringResource(R.string.settings_backup),
                     subtitle = stringResource(R.string.settings_backup_summary),
                     onClick = onOpenBackup
+                )
+                MoReadRowDivider()
+                MoReadRow(
+                    icon = Icons.Outlined.CloudSync,
+                    title = "云端仓库",
+                    subtitle = "收藏对话与未来云端书籍共用的私有 GitHub 仓库",
+                    onClick = onOpenCloudRepo
                 )
                 MoReadRowDivider()
                 MoReadRow(

@@ -83,6 +83,8 @@ import com.mozhi.reader.feature.bookshelf.BookshelfViewModel
 import com.mozhi.reader.feature.bookshelf.manage.ShelfGroupScreen
 import com.mozhi.reader.feature.bookshelf.manage.TagManageScreen
 import com.mozhi.reader.feature.companion.CompanionScreen
+import com.mozhi.reader.feature.companion.FavoriteConversationScreen
+import com.mozhi.reader.feature.companion.FavoritesScreen
 import com.mozhi.reader.feature.companion.PersonaEditorScreen
 import com.mozhi.reader.feature.companion.PersonaMemoryScreen
 import com.mozhi.reader.feature.importer.ImportPickerScreen
@@ -111,6 +113,7 @@ import com.mozhi.reader.feature.settings.TraceCallsScreen
 import com.mozhi.reader.feature.settings.TraceScreen
 import com.mozhi.reader.feature.settings.AppUpdatePrompt
 import com.mozhi.reader.feature.settings.BackupSettingsScreen
+import com.mozhi.reader.feature.settings.CloudRepoSettingsScreen
 import com.mozhi.reader.feature.settings.DataSettingsScreen
 import com.mozhi.reader.feature.settings.FontLibraryScreen
 import com.mozhi.reader.feature.settings.GlobalPresetSettingsScreen
@@ -276,7 +279,8 @@ fun MoReadApp(
                             },
                             onCreatePersona = { navController.navigate("persona/0") },
                             onOpenLibraryChat = { navController.navigate("library-companion") },
-                            onOpenStats = { navController.navigate("companion-stats") }
+                            onOpenStats = { navController.navigate("companion-stats") },
+                            onOpenFavorites = { navController.navigate("favorites") }
                         )
                     }
                 }
@@ -302,7 +306,8 @@ fun MoReadApp(
                         onOpenVocabulary = { navController.navigate("settings-vocabulary") },
                         onOpenLanguage = { navController.navigate("settings-language") },
                         onOpenReadingReview = { navController.navigate("settings-review") },
-                        onOpenUsageLog = { navController.navigate("usage-log") }
+                        onOpenUsageLog = { navController.navigate("usage-log") },
+                        onOpenCloudRepo = { navController.navigate("cloud-repo") }
                     )
                 }
                 settingsComposable("settings-review", navController) {
@@ -422,6 +427,9 @@ fun MoReadApp(
                         onBack = navController::popBackStack,
                         viewModel = hiltViewModel<SettingsViewModel>(owner)
                     )
+                }
+                settingsComposable("cloud-repo", navController) {
+                    CloudRepoSettingsScreen(onBack = navController::popBackStack)
                 }
                 settingsComposable("settings-data", navController) { entry ->
                     DataSettingsScreen(
@@ -726,6 +734,7 @@ fun MoReadApp(
                             bookId = bookId,
                             companionViewModel = companionViewModel,
                             onBack = navController::popBackStack,
+                            onOpenFavorite = { favoriteId -> navController.navigate("favorite/$favoriteId") },
                             onLocateInBook = { chapterIndex, start, end, sourceAnchorJson ->
                                 navController.previousBackStackEntry?.savedStateHandle?.let { handle ->
                                     handle.requestReaderLocate(ReaderLocateRequest(chapterIndex, start, end, sourceAnchorJson))
@@ -739,6 +748,7 @@ fun MoReadApp(
                     com.mozhi.reader.feature.companion.LibraryCompanionScreen(
                         onBack = navController::popBackStack,
                         onOpenStats = { navController.navigate("companion-stats") },
+                        onOpenFavorite = { favoriteId -> navController.navigate("favorite/$favoriteId") },
                         onLocate = { location ->
                             navController.navigate("reader/${location.bookId}")
                             navController.currentBackStackEntry?.savedStateHandle?.let { handle ->
@@ -750,6 +760,21 @@ fun MoReadApp(
                 }
                 pushComposable("companion-stats") {
                     com.mozhi.reader.feature.companion.CompanionStatsScreen(onBack = navController::popBackStack)
+                }
+                pushComposable("favorites") {
+                    FavoritesScreen(
+                        onBack = navController::popBackStack,
+                        onOpenFavorite = { favoriteId -> navController.navigate("favorite/$favoriteId") },
+                        onOpenSettings = { navController.navigate("cloud-repo") }
+                    )
+                }
+                pushComposable("favorite/{favoriteId}") { entry ->
+                    val favoriteId = entry.arguments?.getString("favoriteId")
+                        ?: return@pushComposable
+                    FavoriteConversationScreen(
+                        favoriteId = favoriteId,
+                        onBack = navController::popBackStack
+                    )
                 }
                 pushComposable("persona/{personaId}") {
                     PersonaEditorScreen(

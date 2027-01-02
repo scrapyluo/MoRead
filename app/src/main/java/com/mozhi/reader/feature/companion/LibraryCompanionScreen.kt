@@ -18,7 +18,8 @@ fun LibraryCompanionScreen(
     onBack: () -> Unit,
     onOpenStats: () -> Unit,
     onLocate: (LocatedLibraryCitation) -> Unit,
-    viewModel: LibraryCompanionViewModel = hiltViewModel()
+    viewModel: LibraryCompanionViewModel = hiltViewModel(),
+    onOpenFavorite: (String) -> Unit = {}
 ) {
     val session by viewModel.session.collectAsStateWithLifecycle()
     val catalog by viewModel.catalog.collectAsStateWithLifecycle()
@@ -95,7 +96,8 @@ fun LibraryCompanionScreen(
         onOpen = { id ->
             if (session.draft.isBlank()) { history = false; viewModel.open(id) }
             else scope.launch { snackbar.showSnackbar("请先发送或清空草稿") }
-        }, onRename = viewModel::rename, onDelete = viewModel::delete
+        }, onRename = viewModel::rename, onDelete = viewModel::delete,
+        onOpenFavorite = onOpenFavorite
     )
     if (information) AlertDialog(
         onDismissRequest = { information = false }, title = { Text("书库伴读") },

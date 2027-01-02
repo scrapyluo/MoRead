@@ -77,7 +77,8 @@ fun CompanionChatScreen(
         sourceAnchorJson: String
     ) -> Unit = { _, _, _, _ -> },
     companionViewModel: ReaderCompanionViewModel = hiltViewModel(),
-    mediaViewModel: ReaderSelectionMediaViewModel = hiltViewModel()
+    mediaViewModel: ReaderSelectionMediaViewModel = hiltViewModel(),
+    onOpenFavorite: (String) -> Unit = {}
 ) {
     CompanionChatPane(
         bookId = bookId,
@@ -85,6 +86,7 @@ fun CompanionChatScreen(
         companionViewModel = companionViewModel,
         mediaViewModel = mediaViewModel,
         onLocateInBook = onLocateInBook,
+        onOpenFavorite = onOpenFavorite,
         embedded = false
     )
 }
@@ -98,7 +100,8 @@ fun CompanionChatPane(
     companionViewModel: ReaderCompanionViewModel,
     mediaViewModel: ReaderSelectionMediaViewModel,
     onLocateInBook: (Int, Int, Int, String) -> Unit = { _, _, _, _ -> },
-    embedded: Boolean = true
+    embedded: Boolean = true,
+    onOpenFavorite: (String) -> Unit = {}
 ) {
     val onBack = onClose
     val state by companionViewModel.uiState.collectAsStateWithLifecycle()
@@ -648,6 +651,10 @@ fun CompanionChatPane(
             onDeleteConversation = { conversation ->
                 deletingConversationId = conversation.id
                 deletingConversationTitle = conversation.title
+            },
+            onOpenFavorite = { favoriteId ->
+                showConversations = false
+                onOpenFavorite(favoriteId)
             }
         )
     }

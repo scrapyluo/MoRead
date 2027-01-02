@@ -20,7 +20,8 @@ internal fun LibraryChatHistory(
     onNew: () -> Unit,
     onOpen: (Long) -> Unit,
     onRename: (Long, String) -> Unit,
-    onDelete: (Long) -> Unit
+    onDelete: (Long) -> Unit,
+    onOpenFavorite: (String) -> Unit = {}
 ) {
     var renaming by remember { mutableStateOf<ConversationEntity?>(null) }
     var name by remember { mutableStateOf("") }
@@ -28,7 +29,11 @@ internal fun LibraryChatHistory(
     CompanionConversationSheet(
         conversations, activeId, isStreaming = false, onDismiss, onNew, onOpen,
         onRenameConversation = { renaming = it; name = it.title },
-        onDeleteConversation = { deleting = it }
+        onDeleteConversation = { deleting = it },
+        onOpenFavorite = { favoriteId ->
+            onDismiss()
+            onOpenFavorite(favoriteId)
+        }
     )
     RenameConversationDialog(renaming?.id, name, { name = it }, { renaming = null }) { id, title ->
         onRename(id, title)

@@ -8,6 +8,7 @@ import com.mozhi.reader.core.database.dao.AnnotationDao
 import com.mozhi.reader.core.database.dao.AudiobookDao
 import com.mozhi.reader.core.database.dao.BookDao
 import com.mozhi.reader.core.database.dao.ChatDao
+import com.mozhi.reader.core.database.dao.FavoriteDao
 import com.mozhi.reader.core.database.dao.IllustrationDao
 import com.mozhi.reader.core.database.dao.NoteDao
 import com.mozhi.reader.core.database.dao.PersonaDao
@@ -30,6 +31,7 @@ import com.mozhi.reader.core.database.entity.BookTocEntryEntity
 import com.mozhi.reader.core.database.entity.BookmarkEntity
 import com.mozhi.reader.core.database.entity.ChapterEntity
 import com.mozhi.reader.core.database.entity.ConversationEntity
+import com.mozhi.reader.core.database.entity.FavoriteConversationEntity
 import com.mozhi.reader.core.database.entity.IllustrationEntity
 import com.mozhi.reader.core.database.entity.MessageEntity
 import com.mozhi.reader.core.database.entity.ModelAssignmentEntity
@@ -76,7 +78,8 @@ import com.mozhi.reader.core.database.entity.TtsVoiceEntity
         com.mozhi.reader.core.database.entity.BookCharacterGuideEntity::class,
         com.mozhi.reader.core.database.entity.BookCharacterPartEntity::class,
         com.mozhi.reader.core.database.entity.BookCharacterDossierEntity::class,
-        com.mozhi.reader.core.usage.ModelUsageRecord::class
+        com.mozhi.reader.core.usage.ModelUsageRecord::class,
+        FavoriteConversationEntity::class
     ],
     version = MoReadDatabase.VERSION,
     exportSchema = true
@@ -88,6 +91,7 @@ abstract class MoReadDatabase : RoomDatabase() {
     abstract fun readingHourlyDao(): com.mozhi.reader.core.database.dao.ReadingHourlyDao
     abstract fun aiProviderDao(): AiProviderDao
     abstract fun chatDao(): ChatDao
+    abstract fun favoriteDao(): FavoriteDao
     abstract fun personaDao(): PersonaDao
     abstract fun annotationDao(): AnnotationDao
     abstract fun noteDao(): NoteDao
@@ -101,6 +105,6 @@ abstract class MoReadDatabase : RoomDatabase() {
     abstract fun modelUsageDao(): com.mozhi.reader.core.usage.ModelUsageDao
 
     companion object {
-        const val VERSION = 37
+        const val VERSION = 38
     }
 }

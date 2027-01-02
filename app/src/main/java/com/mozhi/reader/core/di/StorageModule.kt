@@ -74,7 +74,8 @@ object StorageModule {
                 DatabaseMigrations.Migration33To34,
                 DatabaseMigrations.Migration34To35,
                 DatabaseMigrations.Migration35To36,
-                DatabaseMigrations.Migration36To37
+                DatabaseMigrations.Migration36To37,
+                DatabaseMigrations.Migration37To38
             )
             .addCallback(PersonaSeeds.onCreate)
             .build()
@@ -87,6 +88,9 @@ object StorageModule {
 
     @Provides
     fun provideChatDao(database: MoReadDatabase): ChatDao = database.chatDao()
+
+    @Provides
+    fun provideFavoriteDao(database: MoReadDatabase): com.mozhi.reader.core.database.dao.FavoriteDao = database.favoriteDao()
 
     @Provides
     fun providePersonaDao(database: MoReadDatabase): PersonaDao = database.personaDao()

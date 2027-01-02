@@ -60,7 +60,7 @@ internal fun settingsDestination(route: String?): SettingsDestination? = when (r
     "image-gen-settings", "global-presets", "system-prompts", "system-prompts/{promptId}", "user-masks",
     "settings-chat-display", "settings-proactive", "settings-memory", "settings-cost" -> SettingsDestination.COMPANION
     "usage-log" -> SettingsDestination.USAGE_LOG
-    "backup-settings" -> SettingsDestination.BACKUP
+    "backup-settings", "cloud-repo" -> SettingsDestination.BACKUP
     "settings-data" -> SettingsDestination.STORAGE
     "settings-about", "api-log" -> SettingsDestination.ABOUT
     else -> null

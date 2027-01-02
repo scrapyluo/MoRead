@@ -24,7 +24,7 @@ import com.mozhi.reader.ui.components.PersonaAvatarImage
 internal fun TabletCompanionHome(
     state: CompanionUiState, padding: PaddingValues,
     onActivate: (Long) -> Unit, onEdit: (Long) -> Unit, onCreate: () -> Unit,
-    onChat: () -> Unit, onStats: () -> Unit
+    onChat: () -> Unit, onStats: () -> Unit, onFavorites: () -> Unit = {}
 ) {
     val active = state.personas.firstOrNull { it.id == state.activePersonaId } ?: state.orderedPersonas.firstOrNull()
     Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 40.dp, vertical = 28.dp)) {
@@ -34,6 +34,7 @@ internal fun TabletCompanionHome(
                 Text("读到的，想到的，都可以聊聊。", style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
             }
+            IconButton(onClick = onFavorites) { Icon(Icons.Outlined.StarBorder, "收藏对话") }
             IconButton(onClick = onStats) { Icon(Icons.Outlined.CalendarMonth, "陪伴足迹") }
             IconButton(onClick = onCreate) { Icon(Icons.Outlined.Add, "新建角色") }
         }
