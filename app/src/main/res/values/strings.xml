@@ -688,6 +688,7 @@
     <string name="selection_copy">复制</string>
     <string name="selection_dictionary">词典</string>
     <string name="selection_translate">翻译</string>
+    <string name="selection_companion">伴读</string>
     <string name="selection_ask">提问</string>
     <string name="selection_analyze">解析</string>
     <string name="selection_paragraph">本段对照</string>
@@ -695,7 +696,7 @@
     <string name="selection_image">生图</string>
     <string name="selection_edit">编辑</string>
     <string name="selection_toolbar_settings_title">选区工具栏</string>
-    <string name="selection_toolbar_settings_hint">划线、复制、词典、翻译与提问固定在第一排，下面勾选的操作也会放到第一排，其余在「更多」里。</string>
+    <string name="selection_toolbar_settings_hint">划线、复制、词典、翻译与伴读固定在第一排，下面勾选的操作也会放到第一排，其余在「更多」里。</string>
     <string name="selection_toolbar_show_first_row">在第一排显示</string>
     <string name="settings_language_learning">外语学习</string>
     <string name="settings_language_learning_summary">词典、生词本与译文语言</string>
