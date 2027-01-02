@@ -6,6 +6,7 @@ param(
     [switch]$NoOpen,
     [switch]$SkipGitHub,
     [switch]$SkipGitee,
+    [switch]$PruneOnly,
     [string]$Repo = "scrapyluo/MoRead",
     [string]$GiteeRepo = "ggonak/moread-qa",
     [string]$GiteeBranch = "master"
@@ -80,6 +81,82 @@ function Resolve-GiteeToken {
         if (Test-Path $file) { $value = (Get-Content $file -Raw).Trim() }
     }
     return $value
+}
+
+# QA releases kept per platform: the current version plus the previous two.
+$QaKeepReleases = 3
+
+function Get-QaBuildNumber([string]$Tag) {
+    if ($Tag -match '-qa\.(\d+)$') { return [int]$Matches[1] }
+    return -1
+}
+
+# Returns the newest $QaKeepReleases QA entries, always including $CurrentTag.
+function Select-KeptQaReleases {
+    param([array]$Releases, [string]$CurrentTag)
+    $qa = @($Releases | Where-Object { $_ -and $_.tag_name -match '-qa\.\d+$' })
+    $sorted = @($qa | Sort-Object @{ Expression = { Get-QaBuildNumber $_.tag_name } } -Descending)
+    $kept = @($sorted | Select-Object -First $QaKeepReleases)
+    $current = $sorted | Where-Object { $_.tag_name -eq $CurrentTag } | Select-Object -First 1
+    if ($current -and -not ($kept | Where-Object { $_.tag_name -eq $CurrentTag })) {
+        $kept = @($current) + @($kept | Select-Object -First ($QaKeepReleases - 1))
+    }
+    return @($kept | Where-Object { $_ })
+}
+
+# Deletes GitHub QA releases beyond the newest $QaKeepReleases (never touches non-QA releases).
+function Remove-OldGithubReleases {
+    param([string]$Curl, [string]$Token, [string]$Api, [string]$CurrentTag = "")
+    $listed = & $Curl -sS --max-time 30 `
+        -H "Authorization: Bearer $Token" `
+        -H "Accept: application/vnd.github+json" `
+        -H "X-GitHub-Api-Version: 2022-11-28" `
+        "$Api/releases?per_page=100"
+    if ($LASTEXITCODE -ne 0 -or -not $listed) { return }
+    try {
+        $allReleases = @((($listed -join "`n") | ConvertFrom-Json))
+        $keepTags = @(Select-KeptQaReleases -Releases $allReleases -CurrentTag $CurrentTag | ForEach-Object { $_.tag_name })
+        foreach ($old in $allReleases) {
+            if ($old.tag_name -notmatch '-qa\.\d+$') { continue }
+            if ($keepTags -contains $old.tag_name) { continue }
+            & $Curl -sS --max-time 30 -X DELETE `
+                -H "Authorization: Bearer $Token" `
+                -H "Accept: application/vnd.github+json" `
+                -H "X-GitHub-Api-Version: 2022-11-28" `
+                "$Api/releases/$($old.id)" | Out-Null
+            if ($LASTEXITCODE -eq 0) {
+                Write-Host "GitHub: pruned old release $($old.tag_name)"
+            } else {
+                Write-Host "GitHub: failed to prune $($old.tag_name)"
+            }
+        }
+    } catch {
+        Write-Host "GitHub: skipping old release cleanup: $_"
+    }
+}
+
+# Deletes Gitee QA releases beyond the newest $QaKeepReleases (never touches non-QA releases).
+function Remove-OldGiteeReleases {
+    param([string]$Curl, [string]$Token, [string]$Repo, [string]$CurrentTag = "")
+    $api = "https://gitee.com/api/v5/repos/$Repo"
+    $listed = & $Curl -sS --max-time 30 "$api/releases?access_token=$Token&per_page=100"
+    if ($LASTEXITCODE -ne 0 -or -not $listed) { return }
+    try {
+        $allReleases = @((($listed -join "`n") | ConvertFrom-Json))
+        $keepTags = @(Select-KeptQaReleases -Releases $allReleases -CurrentTag $CurrentTag | ForEach-Object { $_.tag_name })
+        foreach ($old in $allReleases) {
+            if ($old.tag_name -notmatch '-qa\.\d+$') { continue }
+            if ($keepTags -contains $old.tag_name) { continue }
+            $deleted = & $Curl -sS --max-time 30 -X DELETE -d "access_token=$Token" "$api/releases/$($old.id)"
+            if ($LASTEXITCODE -eq 0) {
+                Write-Host "Gitee: pruned old release $($old.tag_name)"
+            } else {
+                Write-Host "Gitee: failed to prune $($old.tag_name): $(($deleted -join ' '))"
+            }
+        }
+    } catch {
+        Write-Host "Gitee: skipping old release cleanup: $_"
+    }
 }
 
 # Publishes the APK to a Gitee release and maintains releases.json (GitHub-releases-shaped feed
@@ -185,6 +262,8 @@ function Publish-GiteeRelease {
         } catch { }
     }
     $all = @($entry) + @($entries | Where-Object { $_.tag_name -ne $Tag })
+    # Keep the feed in sync with the retained releases (current + previous two).
+    $all = @(Select-KeptQaReleases -Releases $all -CurrentTag $Tag)
     $items = @($all | ForEach-Object { ($_ | ConvertTo-Json -Depth 8 -Compress) })
     $json = "[" + ($items -join ",") + "]"
     $base64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))
@@ -200,6 +279,9 @@ function Publish-GiteeRelease {
     $formArgs += "$api/contents/releases.json"
     $saved = & $Curl @formArgs
     if ($LASTEXITCODE -ne 0) { throw "Updating Gitee releases.json failed: $(($saved -join "`n"))" }
+
+    # Delete older Gitee QA releases so the repository attachment quota stays small.
+    Remove-OldGiteeReleases -Curl $Curl -Token $Token -Repo $Repo -CurrentTag $Tag
     return $downloadUrl
 }
 
@@ -212,6 +294,23 @@ if (-not $SkipGitee -and -not $giteeToken) {
 }
 $useGitee = [bool]$giteeToken
 $giteeFeedUrl = "https://gitee.com/$GiteeRepo/raw/$GiteeBranch/releases.json"
+
+if ($PruneOnly) {
+    $pruneCurl = Join-Path $env:SystemRoot "System32\curl.exe"
+    if (-not $SkipGitHub) {
+        $ghToken = $env:GITHUB_TOKEN
+        if (-not $ghToken) { $ghToken = $env:GH_TOKEN }
+        if ($ghToken) {
+            Remove-OldGithubReleases -Curl $pruneCurl -Token $ghToken -Api "https://api.github.com/repos/$Repo"
+        } else {
+            Write-Host "GitHub: GITHUB_TOKEN is not set; skipping cleanup."
+        }
+    }
+    if ($useGitee) {
+        Remove-OldGiteeReleases -Curl $pruneCurl -Token $giteeToken -Repo $GiteeRepo
+    }
+    return
+}
 
 if (-not $SkipBuild) {
     $lastNumber = 0
@@ -332,6 +431,8 @@ if (-not $SkipGitHub) {
             if ($LASTEXITCODE -ne 0) { throw "Uploading the APK failed: $(($uploaded -join "`n"))" }
             Write-Host "GitHub: $($release.html_url)"
         }
+        # Delete older GitHub QA releases (current + previous two are kept).
+        Remove-OldGithubReleases -Curl $curl -Token $token -Api $api -CurrentTag $tag
     } else {
         $encodedTitle = [uri]::EscapeDataString($title)
         $encodedBody = [uri]::EscapeDataString($Notes)
