@@ -50,18 +50,20 @@ data class AppUpdateState(
 @Singleton
 class AppUpdateRepository @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val httpClient: OkHttpClient,
-    private val preferences: UpdatePreferencesStore
+    private val httpClient: OkHttpClient
 ) {
     private val mutex = Mutex()
     private val mutableState = MutableStateFlow(AppUpdateState())
     val state = mutableState.asStateFlow()
 
+    /** 本进程内是否已成功检查过一次：每次冷启动自动检查一次，同一进程内不重复请求。 */
+    private var checkedInProcess = false
+
     /** 下载跑在应用级作用域里：不随设置页退栈或某个 ViewModel 清除而取消，切后台时由前台服务保活。 */
     private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     suspend fun check(force: Boolean = false) = mutex.withLock {
-        if (!force && !preferences.shouldCheck()) return@withLock
+        if (!force && checkedInProcess) return@withLock
         mutableState.value = mutableState.value.copy(checking = true, error = null, upToDate = false)
         try {
             val releases = withContext(Dispatchers.IO) { fetchReleases() }
@@ -79,7 +81,7 @@ class AppUpdateRepository @Inject constructor(
                 downloadedApk = cached,
                 error = null
             )
-            preferences.markChecked()
+            checkedInProcess = true
         } catch (error: Throwable) {
             mutableState.value = mutableState.value.copy(
                 checking = false,
