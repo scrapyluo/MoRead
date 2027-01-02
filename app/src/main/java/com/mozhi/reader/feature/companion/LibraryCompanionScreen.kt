@@ -21,8 +21,12 @@ fun LibraryCompanionScreen(
     viewModel: LibraryCompanionViewModel = hiltViewModel(),
     onOpenFavorite: (String) -> Unit = {},
     onOpenModelAssignment: () -> Unit = {},
-    onOpenCostControl: () -> Unit = {}
+    onOpenCostControl: () -> Unit = {},
+    initialConversationId: Long? = null
 ) {
+    LaunchedEffect(initialConversationId) {
+        if (initialConversationId != null) viewModel.open(initialConversationId, restoring = true)
+    }
     val session by viewModel.session.collectAsStateWithLifecycle()
     val catalog by viewModel.catalog.collectAsStateWithLifecycle()
     val observed by viewModel.messages.collectAsStateWithLifecycle()

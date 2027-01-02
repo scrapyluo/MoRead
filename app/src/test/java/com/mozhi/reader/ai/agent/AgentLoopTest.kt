@@ -62,6 +62,7 @@ class AgentLoopTest {
         override suspend fun getAllConversationIds(): List<Long> = messages.map { it.conversationId }.distinct()
         override fun observeLibraryConversations(): Flow<List<ConversationEntity>> = flowOf(emptyList())
         override suspend fun getLibraryConversations(): List<ConversationEntity> = emptyList()
+        override fun observeLocalCompanionConversations(): Flow<List<com.mozhi.reader.core.database.dao.LocalCompanionConversationRow>> = flowOf(emptyList())
         override fun observeCompletedCompanionRounds(): Flow<List<com.mozhi.reader.core.database.dao.CompletedCompanionRound>> = flowOf(emptyList())
         override fun observeCompanionUsage(): Flow<List<com.mozhi.reader.core.database.dao.CompanionUsageRow>> = flowOf(emptyList())
         override fun observeCompanionWords(): Flow<List<com.mozhi.reader.core.database.dao.CompanionWordsRow>> = flowOf(emptyList())

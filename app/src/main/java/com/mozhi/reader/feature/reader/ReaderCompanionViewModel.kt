@@ -220,6 +220,9 @@ class ReaderCompanionViewModel @Inject constructor(
     }
 
     private val bookId = MutableStateFlow<Long?>(null)
+    /** 从对话列表点开指定会话时的一次性目标；在会话绑定生效时消费。 */
+    private var pendingConversationId: Long? = null
+    private val reloadToken = MutableStateFlow(0)
     private val session = MutableStateFlow(SessionState())
     private var streamJob: Job? = null
     private var messagesJob: Job? = null
@@ -383,37 +386,73 @@ class ReaderCompanionViewModel @Inject constructor(
         // （书, 角色）变化 → 挂到最近会话，同时持续观察该组合的全部历史；用户可随时
         // 新建、切换或删除，不再把一整本书锁死为单一会话。
         viewModelScope.launch {
-            combine(bookId, activePersona) { book, (_, active) -> book to active?.id }
+            combine(bookId, activePersona, reloadToken) { book, (_, active), token -> Triple(book, active?.id, token) }
                 .distinctUntilChanged()
-                .collectLatest { (book, personaId) ->
-                    session.value.conversationId?.let(memoryScheduler::onConversationClosed)
-                    streamJob?.cancel()
-                    messagesJob?.cancel()
-                    generationJob?.cancel()
-                    conversationsJob?.cancel()
-                    suggestionJob?.cancel()
-                    messageReconciler.clear()
-                    session.value = SessionState(bookId = book, personaId = personaId)
-                    if (book != null && personaId != null) {
-                        val existing = chatRepository.findLatestConversation(
-                            bookId = book,
-                            personaId = personaId,
-                            type = CONVERSATION_TYPE
-                        )
-                        messageReconciler.clear(existing?.id)
-                        session.value = session.value.copy(
-                            conversationId = existing?.id,
-                            isLoadingMessages = existing != null
-                        )
-                        existing?.id?.let {
-                            observeMessages(it)
-                            observeGeneration(it)
-                        }
-                        observeConversations(book, personaId)
-                    } else {
-                        session.value = SessionState(bookId = book, personaId = personaId, isLoadingMessages = book == null)
-                    }
-                }
+                .collectLatest { (book, personaId, _) -> applySession(book, personaId) }
+        }
+    }
+
+    private suspend fun applySession(book: Long?, personaId: Long?) {
+        session.value.conversationId?.let(memoryScheduler::onConversationClosed)
+        streamJob?.cancel()
+        messagesJob?.cancel()
+        generationJob?.cancel()
+        conversationsJob?.cancel()
+        suggestionJob?.cancel()
+        messageReconciler.clear()
+        session.value = SessionState(bookId = book, personaId = personaId)
+        if (book != null && personaId != null) {
+            val pending = pendingConversationId?.let { chatRepository.getConversation(it) }
+            if (pending != null && pending.bookId == book && pending.personaId != null && pending.personaId != personaId) {
+                // 等待角色切换生效后再挂到目标会话。
+                return
+            }
+            val target = pending?.takeIf {
+                it.bookId == book && it.type == CONVERSATION_TYPE &&
+                    (it.personaId == null || it.personaId == personaId)
+            }
+            if (target != null) pendingConversationId = null
+            val existing = target ?: chatRepository.findLatestConversation(
+                bookId = book,
+                personaId = personaId,
+                type = CONVERSATION_TYPE
+            )
+            messageReconciler.clear(existing?.id)
+            session.value = session.value.copy(
+                conversationId = existing?.id,
+                isLoadingMessages = existing != null
+            )
+            existing?.id?.let {
+                observeMessages(it)
+                observeGeneration(it)
+            }
+            observeConversations(book, personaId)
+        } else {
+            session.value = SessionState(bookId = book, personaId = personaId, isLoadingMessages = book == null)
+        }
+    }
+
+    /**
+     * 从对话列表打开指定会话；[conversationId] 为 null 时清掉残留目标（正常进入聊天页）。
+     * 目标会话属于其他角色时先把该角色设为当前角色，等绑定生效后再挂到目标会话。
+     */
+    fun openConversation(bookId: Long, conversationId: Long?) {
+        if (conversationId == null) {
+            if (pendingConversationId != null) {
+                pendingConversationId = null
+                reloadToken.value += 1
+            }
+            return
+        }
+        viewModelScope.launch {
+            val conversation = chatRepository.getConversation(conversationId) ?: return@launch
+            if (conversation.bookId != bookId || conversation.type != CONVERSATION_TYPE) return@launch
+            pendingConversationId = conversationId
+            val targetPersona = conversation.personaId
+            if (targetPersona != null && targetPersona != uiState.value.activePersona?.id) {
+                settingsRepository.setActivePersonaId(targetPersona)
+            }
+            reloadToken.value += 1
         }
     }
 
@@ -425,9 +464,10 @@ class ReaderCompanionViewModel @Inject constructor(
         if (changed || genUiBookData == null) viewModelScope.launch { refreshGenUiBookData(bookId) }
     }
 
-    /** 切换伴读角色：写 DataStore，与伴读页共用同一份选择。 */
+    /** 切换伴读角色：写 DataStore，与设置里的伴读角色共用同一份选择。 */
     fun selectPersona(personaId: Long) {
         if (session.value.stoppedReply != null) return
+        pendingConversationId = null
         viewModelScope.launch { settingsRepository.setActivePersonaId(personaId) }
     }
 
@@ -549,6 +589,7 @@ class ReaderCompanionViewModel @Inject constructor(
         val book = bookId.value ?: return
         val persona = uiState.value.activePersona ?: return
         if (session.value.isStreaming || session.value.stoppedReply != null) return
+        pendingConversationId = null
         viewModelScope.launch {
             runCatching {
                 session.value.conversationId?.let(memoryScheduler::onConversationClosed)
@@ -562,6 +603,7 @@ class ReaderCompanionViewModel @Inject constructor(
     fun selectConversation(conversationId: Long) {
         if (conversationId == session.value.conversationId || session.value.isStreaming || session.value.stoppedReply != null) return
         if (session.value.conversations.none { it.id == conversationId }) return
+        pendingConversationId = null
         session.value.conversationId?.let(memoryScheduler::onConversationClosed)
         activateConversation(conversationId)
     }
@@ -909,6 +951,7 @@ class ReaderCompanionViewModel @Inject constructor(
             conversationId
         }
         if (session.value.personaId != persona.id || bookId.value != book) throw CancellationException("伴读会话已切换")
+        pendingConversationId = null
         activateConversation(conversationId)
         return conversationId
     }

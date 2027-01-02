@@ -82,10 +82,11 @@ import com.mozhi.reader.feature.bookshelf.BookshelfScreen
 import com.mozhi.reader.feature.bookshelf.BookshelfViewModel
 import com.mozhi.reader.feature.bookshelf.manage.ShelfGroupScreen
 import com.mozhi.reader.feature.bookshelf.manage.TagManageScreen
-import com.mozhi.reader.feature.companion.CompanionScreen
+import com.mozhi.reader.feature.companion.CompanionConversationsScreen
 import com.mozhi.reader.feature.companion.FavoriteConversationScreen
 import com.mozhi.reader.feature.companion.FavoritesScreen
 import com.mozhi.reader.feature.companion.PersonaEditorScreen
+import com.mozhi.reader.feature.companion.PersonaListScreen
 import com.mozhi.reader.feature.companion.PersonaMemoryScreen
 import com.mozhi.reader.feature.importer.ImportPickerScreen
 import com.mozhi.reader.feature.importer.ImportPreviewScreen
@@ -274,15 +275,19 @@ fun MoReadApp(
                 }
                 rootComposable(RootDestination.Companion.route, expanded, medium) {
                     Box(Modifier.fillMaxSize()) {
-                        CompanionScreen(
+                        CompanionConversationsScreen(
                             contentPadding = padding,
-                            onEditPersona = { personaId ->
-                                navController.navigate("persona/$personaId")
+                            onOpenConversation = { bookId, conversationId ->
+                                if (bookId == null) {
+                                    navController.navigate("library-companion?conversationId=$conversationId")
+                                } else {
+                                    navController.navigate("companion-chat/$bookId?conversationId=$conversationId")
+                                }
                             },
-                            onCreatePersona = { navController.navigate("persona/0") },
                             onOpenLibraryChat = { navController.navigate("library-companion") },
                             onOpenStats = { navController.navigate("companion-stats") },
-                            onOpenFavorites = { navController.navigate("favorites") }
+                            onOpenFavorite = { favoriteId -> navController.navigate("favorite/$favoriteId") },
+                            onOpenCloudSettings = { navController.navigate("cloud-repo") }
                         )
                     }
                 }
@@ -374,7 +379,15 @@ fun MoReadApp(
                         onOpenProactive = { navController.navigate("settings-proactive") },
                         onOpenMemory = { navController.navigate("settings-memory") },
                         onOpenSystemPrompts = { navController.navigate("system-prompts") },
-                        onOpenCostControl = { navController.navigate("settings-cost") }
+                        onOpenCostControl = { navController.navigate("settings-cost") },
+                        onOpenPersonas = { navController.navigate("settings-personas") }
+                    )
+                }
+                settingsComposable("settings-personas", navController) {
+                    PersonaListScreen(
+                        onBack = navController::popBackStack,
+                        onEditPersona = { personaId -> navController.navigate("persona/$personaId") },
+                        onCreatePersona = { navController.navigate("persona/0") }
                     )
                 }
                 settingsComposable("settings-cost", navController) { entry ->
@@ -737,9 +750,20 @@ fun MoReadApp(
                         }
                     )
                 }
-                pushComposable("companion-chat/{bookId}") { entry ->
+                pushComposable(
+                    route = "companion-chat/{bookId}?conversationId={conversationId}",
+                    arguments = listOf(
+                        navArgument("conversationId") {
+                            type = NavType.LongType
+                            defaultValue = -1L
+                        }
+                    )
+                ) { entry ->
                     val bookId = entry.bookIdOrNull()
                         ?: return@pushComposable
+                    val initialConversationId = entry.arguments
+                        ?.getLong("conversationId")
+                        ?.takeIf { it > 0 }
                     // The same reader session survives side-pane -> full-screen navigation.
                     // Standalone/deep-linked chat still owns a VM on its own entry.
                     val readerEntry = remember(entry, bookId) {
@@ -753,6 +777,7 @@ fun MoReadApp(
                     ReaderAppearanceScope {
                         CompanionChatScreen(
                             bookId = bookId,
+                            initialConversationId = initialConversationId,
                             companionViewModel = companionViewModel,
                             onBack = navController::popBackStack,
                             onOpenFavorite = { favoriteId -> navController.navigate("favorite/$favoriteId") },
@@ -767,13 +792,25 @@ fun MoReadApp(
                         )
                     }
                 }
-                pushComposable("library-companion") {
+                pushComposable(
+                    route = "library-companion?conversationId={conversationId}",
+                    arguments = listOf(
+                        navArgument("conversationId") {
+                            type = NavType.LongType
+                            defaultValue = -1L
+                        }
+                    )
+                ) { entry ->
+                    val initialConversationId = entry.arguments
+                        ?.getLong("conversationId")
+                        ?.takeIf { it > 0 }
                     com.mozhi.reader.feature.companion.LibraryCompanionScreen(
                         onBack = navController::popBackStack,
                         onOpenStats = { navController.navigate("companion-stats") },
                         onOpenFavorite = { favoriteId -> navController.navigate("favorite/$favoriteId") },
                         onOpenModelAssignment = { navController.navigate("model-assignments") },
                         onOpenCostControl = { navController.navigate("settings-cost") },
+                        initialConversationId = initialConversationId,
                         onLocate = { location ->
                             navController.navigate("reader/${location.bookId}")
                             navController.currentBackStackEntry?.savedStateHandle?.let { handle ->

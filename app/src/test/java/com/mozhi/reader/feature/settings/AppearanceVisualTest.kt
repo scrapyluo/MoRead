@@ -22,7 +22,7 @@ import com.mozhi.reader.core.database.entity.PersonaEntity
 import com.mozhi.reader.feature.bookshelf.BookshelfScreen
 import com.mozhi.reader.feature.bookshelf.BookshelfUiState
 import com.mozhi.reader.feature.bookshelf.BookshelfViewModel
-import com.mozhi.reader.feature.companion.CompanionScreen
+import com.mozhi.reader.feature.companion.PersonaListScreen
 import com.mozhi.reader.feature.companion.CompanionUiState
 import com.mozhi.reader.feature.companion.CompanionViewModel
 import com.mozhi.reader.feature.listen.ListenTransportControls
@@ -182,7 +182,7 @@ class AppearanceVisualTest {
         }
         val vm = mockk<CompanionViewModel>(relaxed = true)
         every { vm.uiState } returns MutableStateFlow(CompanionUiState(people, 1L, loaded = true))
-        show { CompanionScreen(PaddingValues(bottom = 124.dp), {}, {}, {}, {}, vm) }
+        show { PersonaListScreen(onBack = {}, onEditPersona = {}, onCreatePersona = {}, viewModel = vm) }
         compose.onNodeWithText("知秋").assertIsDisplayed()
         capture("companion-sage.png")
         compose.runOnIdle { appearance = appearance.copy(semanticHarmony = SemanticHarmony.MONO) }

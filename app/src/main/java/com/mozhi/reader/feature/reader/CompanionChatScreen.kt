@@ -78,6 +78,7 @@ fun CompanionChatScreen(
     ) -> Unit = { _, _, _, _ -> },
     companionViewModel: ReaderCompanionViewModel = hiltViewModel(),
     mediaViewModel: ReaderSelectionMediaViewModel = hiltViewModel(),
+    initialConversationId: Long? = null,
     onOpenFavorite: (String) -> Unit = {},
     onOpenModelAssignment: () -> Unit = {},
     onOpenCostControl: () -> Unit = {}
@@ -90,6 +91,7 @@ fun CompanionChatScreen(
         onLocateInBook = onLocateInBook,
         onOpenFavorite = onOpenFavorite,
         embedded = false,
+        initialConversationId = initialConversationId,
         onOpenModelAssignment = onOpenModelAssignment,
         onOpenCostControl = onOpenCostControl
     )
@@ -105,6 +107,7 @@ fun CompanionChatPane(
     mediaViewModel: ReaderSelectionMediaViewModel,
     onLocateInBook: (Int, Int, Int, String) -> Unit = { _, _, _, _ -> },
     embedded: Boolean = true,
+    initialConversationId: Long? = null,
     onOpenFavorite: (String) -> Unit = {},
     onOpenModelAssignment: () -> Unit = {},
     onOpenCostControl: () -> Unit = {}
@@ -113,6 +116,9 @@ fun CompanionChatPane(
     val state by companionViewModel.uiState.collectAsStateWithLifecycle()
     val chatContext by companionViewModel.chatContext.collectAsStateWithLifecycle()
     LaunchedEffect(bookId) { companionViewModel.bind(bookId) }
+    LaunchedEffect(bookId, initialConversationId) {
+        companionViewModel.openConversation(bookId, initialConversationId)
+    }
 
     val palette = companionChatPalette()
     val persona = state.activePersona
