@@ -237,7 +237,8 @@ fun AiAndCompanionSettingsScreen(
     onOpenChatDisplay: () -> Unit = {},
     onOpenProactive: () -> Unit = {},
     onOpenMemory: () -> Unit = {},
-    onOpenSystemPrompts: () -> Unit = {}
+    onOpenSystemPrompts: () -> Unit = {},
+    onOpenCostControl: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     // 一级只放入口与一行状态摘要；开关都收进二级页，第一次打开不必读完二十行。
@@ -262,6 +263,8 @@ fun AiAndCompanionSettingsScreen(
                 MoReadRow(icon = Icons.Outlined.Bolt, title = stringResource(R.string.settings_section_proactive), subtitle = proactiveSummary(state), onClick = onOpenProactive)
                 MoReadRowDivider()
                 MoReadRow(icon = Icons.Outlined.Bookmarks, title = stringResource(R.string.settings_section_memory), subtitle = memorySummary(state), onClick = onOpenMemory)
+                MoReadRowDivider()
+                MoReadRow(icon = Icons.Outlined.Tune, title = stringResource(R.string.settings_cost_section), subtitle = stringResource(R.string.settings_cost_summary), onClick = onOpenCostControl)
             }
         }
         item {

@@ -58,7 +58,7 @@ internal fun settingsDestination(route: String?): SettingsDestination? = when (r
     "ai-services", "provider/{providerId}" -> SettingsDestination.SERVICES
     "settings-ai", "annotation-limits", "annotation-prompts", "web-search-settings",
     "image-gen-settings", "global-presets", "system-prompts", "system-prompts/{promptId}", "user-masks",
-    "settings-chat-display", "settings-proactive", "settings-memory" -> SettingsDestination.COMPANION
+    "settings-chat-display", "settings-proactive", "settings-memory", "settings-cost" -> SettingsDestination.COMPANION
     "usage-log" -> SettingsDestination.USAGE_LOG
     "backup-settings" -> SettingsDestination.BACKUP
     "settings-data" -> SettingsDestination.STORAGE

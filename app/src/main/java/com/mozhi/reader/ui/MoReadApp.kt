@@ -364,7 +364,15 @@ fun MoReadApp(
                         onOpenChatDisplay = { navController.navigate("settings-chat-display") },
                         onOpenProactive = { navController.navigate("settings-proactive") },
                         onOpenMemory = { navController.navigate("settings-memory") },
-                        onOpenSystemPrompts = { navController.navigate("system-prompts") }
+                        onOpenSystemPrompts = { navController.navigate("system-prompts") },
+                        onOpenCostControl = { navController.navigate("settings-cost") }
+                    )
+                }
+                settingsComposable("settings-cost", navController) { entry ->
+                    val settingsEntry = remember(entry) { navController.getBackStackEntry(RootDestination.Settings.route) }
+                    com.mozhi.reader.feature.settings.CompanionCostSettingsScreen(
+                        onBack = navController::popBackStack,
+                        viewModel = hiltViewModel<SettingsViewModel>(settingsEntry)
                     )
                 }
                 settingsComposable("settings-chat-display", navController) { entry ->

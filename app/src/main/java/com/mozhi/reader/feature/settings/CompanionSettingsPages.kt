@@ -247,6 +247,26 @@ fun ChatDisplaySettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel) 
             UsageDisplaySection(viewModel)
         }
         item {
+            val orbVisible by viewModel.companionOrbVisible.collectAsStateWithLifecycle()
+            MoReadSection(title = stringResource(R.string.settings_reader_entry_section), icon = Icons.AutoMirrored.Outlined.MenuBook, tone = SemanticSlot.READING) {
+                MoReadSwitchRow(
+                    icon = Icons.Outlined.BubbleChart,
+                    title = stringResource(R.string.settings_companion_orb),
+                    subtitle = stringResource(R.string.settings_companion_orb_summary),
+                    checked = orbVisible,
+                    onCheckedChange = viewModel::setCompanionOrbVisible
+                )
+            }
+        }
+    }
+}
+
+/** 伴读单次提问的成本控制：工具轮数、token 预算、历史折叠与回答轮工具兜底。 */
+@Composable
+fun CompanionCostSettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    MoReadSecondaryPage(title = stringResource(R.string.settings_cost_section), onBack = onBack) {
+        item {
             val cost = state.cost
             val roundOptions = listOf(3, 4, 6, 8)
             val roundLabels = roundOptions.associateWith {
@@ -309,18 +329,6 @@ fun ChatDisplaySettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel) 
                     subtitle = stringResource(R.string.settings_cost_answer_tools_summary),
                     checked = cost.keepToolsOnAnswerRound,
                     onCheckedChange = viewModel::setCompanionKeepToolsOnAnswerRound
-                )
-            }
-        }
-        item {
-            val orbVisible by viewModel.companionOrbVisible.collectAsStateWithLifecycle()
-            MoReadSection(title = stringResource(R.string.settings_reader_entry_section), icon = Icons.AutoMirrored.Outlined.MenuBook, tone = SemanticSlot.READING) {
-                MoReadSwitchRow(
-                    icon = Icons.Outlined.BubbleChart,
-                    title = stringResource(R.string.settings_companion_orb),
-                    subtitle = stringResource(R.string.settings_companion_orb_summary),
-                    checked = orbVisible,
-                    onCheckedChange = viewModel::setCompanionOrbVisible
                 )
             }
         }
