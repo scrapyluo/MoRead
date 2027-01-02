@@ -53,6 +53,19 @@
 - `companion.genUi`：调用 `GenUiPrompt.section(...)` 生成（示例能力全开），随组件目录更新。
 - `tool.*`：来自 `ai/agent/ToolDescriptions.kt` 的只读清单；实际工具契约仍由各 `ToolSpec` 决定。
 
+## 导出给外部模型审阅
+
+`docs/prompt-export/` 是当前内置提示词、GenUI 规范与工具说明的只读快照，供外部模型（如 GPT-6.3 Astra）审阅和给改写建议：
+
+- `README.md`：机制、模板语法、可编辑/只读边界、如何把建议拿回 App；
+- `reading-profile.md`：阅读画像模板（使用前先补全）；
+- `task.md`：给外部模型的分阶段任务说明；
+- `prompts/index.md` 与 `prompts/*.md`：按分组导出的全部可编辑/高级提示词；
+- `genui.md`、`tools.md`：只读的 GenUI 规范与工具说明；
+- `all-in-one.md`：以上内容的单文件合集，便于一次性上传。
+
+导出内容是快照；默认模板或目录变更后需要重新导出。GenUI 与工具说明当前在 App 内只读，外部模型的修改建议需要改代码才能落地。
+
 ## 测试入口
 
 - `app/src/test/java/com/mozhi/reader/ai/prompt/PromptTemplateTest.kt`
