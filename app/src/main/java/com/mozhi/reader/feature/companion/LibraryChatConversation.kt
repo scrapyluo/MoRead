@@ -4,9 +4,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -31,6 +33,7 @@ internal fun LibraryChatConversation(
     onBack: () -> Unit, onHistory: () -> Unit, onNew: () -> Unit, onSelectPersona: (Long) -> Unit,
     onPickBooks: () -> Unit, onOpenStats: () -> Unit, onInfo: () -> Unit,
     onOpenPlans: () -> Unit,
+    onOpenModelAssignment: () -> Unit, onOpenCostControl: () -> Unit,
     onInput: (String) -> Unit, onSend: () -> Unit, onStop: () -> Unit,
     isLoading: Boolean, onLocate: (LibraryCitation) -> Unit,
     onEdit: (MessageEntity) -> Unit, onDelete: (MessageEntity) -> Unit,
@@ -124,7 +127,9 @@ internal fun LibraryChatConversation(
                     actions = listOf(
                         ComposerAction(Icons.AutoMirrored.Outlined.MenuBook, "选书", onPickBooks),
                         ComposerAction(Icons.Outlined.FolderOpen, "整理书架", { onInput("帮我整理书架，先给我看看方案。") }),
-                        ComposerAction(Icons.Outlined.CalendarMonth, "陪伴足迹", onOpenStats)
+                        ComposerAction(Icons.Outlined.CalendarMonth, "陪伴足迹", onOpenStats),
+                        ComposerAction(Icons.Outlined.Tune, "模型分配", onOpenModelAssignment),
+                        ComposerAction(Icons.Outlined.Bolt, "成本控制", onOpenCostControl)
                     ) + if (messages.organizationPlans.isEmpty()) emptyList() else listOf(ComposerAction(Icons.Outlined.FolderOpen, "整理记录", onOpenPlans)),
                     isStreaming = messages.reply.running, palette = palette,
                     onSend = { scroll.requestFollowLatest(); onSend() }, onStop = onStop,

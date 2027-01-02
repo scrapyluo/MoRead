@@ -23,7 +23,7 @@ feature/companion/CompanionScreen.kt	20
 feature/companion/CompanionStatistics.kt	9
 feature/companion/CompanionStatsScreen.kt	26
 feature/companion/LibraryChatComponents.kt	6
-feature/companion/LibraryChatConversation.kt	20
+feature/companion/LibraryChatConversation.kt	22
 feature/companion/LibraryChatHistory.kt	4
 feature/companion/LibraryCompanionScreen.kt	16
 feature/companion/LibraryCompanionViewModel.kt	12
@@ -66,7 +66,7 @@ feature/reader/AnnotationDiscussionSheet.kt	23
 feature/reader/AutoReadSession.kt	7
 feature/reader/BilingualReadingDialog.kt	22
 feature/reader/BookCharacterEditorDialog.kt	8
-feature/reader/CompanionChatActions.kt	6
+feature/reader/CompanionChatActions.kt	8
 feature/reader/CompanionChatDialogs.kt	18
 feature/reader/CompanionChatHeader.kt	7
 feature/reader/CompanionChatScreen.kt	10
@@ -152,7 +152,6 @@ feature/review/ReviewExporter.kt	11
 feature/review/ReviewOptionsMenu.kt	25
 feature/review/ReviewTemplateEditor.kt	24
 feature/review/ReviewTypography.kt	5
-feature/settings/AiServiceScreen.kt	58
 feature/settings/AiSettingsComponents.kt	10
 feature/settings/AnnotationPromptSettingsScreen.kt	9
 feature/settings/ApiLogScreen.kt	34
@@ -171,7 +170,9 @@ feature/settings/ImageGenSettingsScreen.kt	30
 feature/settings/ImageGenSettingsViewModel.kt	10
 feature/settings/ImageLibraryScreen.kt	32
 feature/settings/ImageLibraryViewModel.kt	13
+feature/settings/ModelAssignmentScreen.kt	48
 feature/settings/ModelParameterFields.kt	16
+feature/settings/ModelProvidersScreen.kt	6
 feature/settings/ProactiveAnnotationSettingsScreen.kt	74
 feature/settings/ProviderDetailScreen.kt	78
 feature/settings/ProviderDetailViewModel.kt	12

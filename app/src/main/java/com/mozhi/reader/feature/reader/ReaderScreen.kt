@@ -150,6 +150,8 @@ fun ReaderScreen(
     onBack: () -> Unit,
     onOpenCompanionChat: (Long) -> Unit = {},
     onOpenListenPlayer: (Long) -> Unit = {},
+    onOpenModelAssignment: () -> Unit = {},
+    onOpenCostControl: () -> Unit = {},
     /** 演出模式：从当前页首所在的原文位置开演（章节序号、章内 UTF-16 原文坐标）。 */
     onOpenStage: (bookId: Long, chapterIndex: Int, sourceOffset: Int) -> Unit = { _, _, _ -> },
     /** 详情批注、回顾或聊天「跳到原文」的位置；完成后只清空对应请求。 */
@@ -743,7 +745,9 @@ fun ReaderScreen(
                             )
                         }
                     }
-                }
+                },
+                onOpenModelAssignment = onOpenModelAssignment,
+                onOpenCostControl = onOpenCostControl
             )
         }
     ) {

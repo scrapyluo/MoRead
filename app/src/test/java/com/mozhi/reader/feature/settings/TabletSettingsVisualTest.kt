@@ -68,11 +68,22 @@ class TabletSettingsVisualTest {
                             rootComposable("bookshelf", expanded) { Text("书库") }
                             rootComposable("settings", expanded) {
                                 if (expanded) SettingsDetailPane(true) { ReadingAppearanceSettingsScreen({}, { nav.navigate("font-library") }, {}, vm) }
-                                else SettingsScreen(PaddingValues(), { nav.navigate("settings-reading") }, {}, {}, { nav.navigate("settings-ai") }, {}, {}, {}, vm,
+                                else SettingsScreen(PaddingValues(), onOpenReading = { nav.navigate("settings-reading") },
+                                    onOpenTts = {}, onOpenModelProviders = {}, onOpenModelAssignment = {},
+                                    onOpenAi = { nav.navigate("settings-ai") }, onOpenBackup = {}, onOpenData = {},
+                                    onOpenAbout = {}, viewModel = vm,
                                     onOpenDictionaries = { nav.navigate("settings-dictionaries") }, onOpenVocabulary = { nav.navigate("settings-vocabulary") })
                             }
                             settingsComposable("settings-reading", nav) { ReadingAppearanceSettingsScreen({ nav.popBackStack() }, { nav.navigate("font-library") }, {}, vm) }
-                            settingsComposable("settings-ai", nav) { AiAndCompanionSettingsScreen({ nav.popBackStack() }, {}, {}, {}, {}, {}, {}, {}, {}, vm) }
+                            settingsComposable("settings-ai", nav) {
+                                AiAndCompanionSettingsScreen(
+                                    onBack = { nav.popBackStack() },
+                                    onOpenModelProviders = {}, onOpenModelAssignment = {},
+                                    onOpenAnnotationLimits = {}, onOpenWebSearch = {}, onOpenGlobalPresets = {},
+                                    onOpenUserMasks = {}, onOpenTtsSettings = {}, onOpenVoiceLibrary = {},
+                                    onOpenImageGenSettings = {}, viewModel = vm
+                                )
+                            }
                             settingsComposable("font-library", nav) { MoReadSecondaryPage("字体库", { nav.popBackStack() }) { item { Text("已导入字体") } } }
                             settingsComposable("settings-dictionaries", nav) { DictionaryManagerPage({ nav.popBackStack() }, english) }
                             settingsComposable("settings-vocabulary", nav) { VocabularyPage(onBack = { nav.popBackStack() }, viewModel = english) }

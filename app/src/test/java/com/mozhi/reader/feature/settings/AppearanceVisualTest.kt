@@ -134,7 +134,9 @@ class AppearanceVisualTest {
     @Test fun settingsHomeRendersThePresetFamiliesInBothModes() {
         val vm = mockk<SettingsViewModel>(relaxed = true)
         every { vm.uiState } returns MutableStateFlow(SettingsUiState(isLoaded = true))
-        show { SettingsScreen(PaddingValues(bottom = 124.dp), {}, {}, {}, {}, {}, {}, {}, vm) }
+        show { SettingsScreen(PaddingValues(bottom = 124.dp), onOpenReading = {}, onOpenTts = {},
+            onOpenModelProviders = {}, onOpenModelAssignment = {}, onOpenAi = {},
+            onOpenBackup = {}, onOpenData = {}, onOpenAbout = {}, viewModel = vm) }
         listOf(ColorSchemePreset.NEUTRAL, ColorSchemePreset.HAZE_BLUE, ColorSchemePreset.SAGE, ColorSchemePreset.ROSE_DUST)
             .forEach { preset ->
                 listOf(false, true).forEach { dark ->

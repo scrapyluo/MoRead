@@ -55,14 +55,19 @@ class AiSettingsVisualTest {
 
     @Test fun providerCardsAndAssignmentPickerShowModelIdentities() {
         var selection: Pair<ModelRole, Long?>? = null
-        show { AiServiceContent(state, {}, {}, { role, id -> selection = role to id }) }
-        compose.onNodeWithText("模型供应商").assertIsDisplayed()
-        capture("ai-services.png")
+        show { ModelAssignmentContent(state, {}, { role, id -> selection = role to id }) }
+        compose.onNodeWithText("模型分配").assertIsDisplayed()
         compose.onNode(hasScrollAction()).performScrollToNode(hasText("主动段评"))
         capture("model-assignments.png")
         compose.onNodeWithText("主动段评").performClick()
         compose.onNodeWithText("google/gemini-2.5-pro").performClick()
         assertEquals(ModelRole.PROACTIVE_ANNOTATION to 2L, selection)
+    }
+
+    @Test fun providerCardsShowModelIdentities() {
+        show { ModelProvidersContent(state, {}, {}) }
+        compose.onNodeWithText("模型供应商").assertIsDisplayed()
+        capture("model-providers.png")
     }
 
     @Test fun modelSettingsHaveIconsAndEditableParametersWithoutJson() {

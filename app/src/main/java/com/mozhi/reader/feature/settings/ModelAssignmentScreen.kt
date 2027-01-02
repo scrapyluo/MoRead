@@ -1,6 +1,5 @@
 package com.mozhi.reader.feature.settings
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,18 +8,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,10 +27,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mozhi.reader.R
 import com.mozhi.reader.ai.embedding.EmbeddingIndexStage
 import com.mozhi.reader.ai.embedding.LibraryEmbeddingProgress
 import com.mozhi.reader.ai.provider.ProviderProtocolPolicy
@@ -43,19 +40,15 @@ import com.mozhi.reader.core.database.entity.AiModelEntity
 import com.mozhi.reader.core.database.entity.AiModelType
 import com.mozhi.reader.core.database.entity.AiProviderEntity
 import com.mozhi.reader.core.database.entity.ModelRole
-import com.mozhi.reader.ui.components.DashedAddRow
 import com.mozhi.reader.ui.components.FrostedSurface
 import com.mozhi.reader.ui.components.MoReadRowDivider
 import com.mozhi.reader.ui.components.MoReadSecondaryPage
 import com.mozhi.reader.ui.components.MoReadSection
-import com.mozhi.reader.ui.theme.sectionCardColor
-import com.mozhi.reader.ui.theme.sectionHairline
 
-/** Providers and role assignments share the same page so every selected model has a clear owner. */
+/** 模型分配独立页：按用途选择模型，并展示向量索引的实际落盘状态。 */
 @Composable
-fun AiServiceScreen(
+fun ModelAssignmentScreen(
     onBack: () -> Unit,
-    onOpenProvider: (Long) -> Unit,
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -66,34 +59,34 @@ fun AiServiceScreen(
         }
     }
     Box(Modifier.fillMaxSize()) {
-        AiServiceContent(state, onBack, onOpenProvider, viewModel::assignModel,
-            viewModel::retryEmbedding, viewModel::rebuildEmbedding)
+        ModelAssignmentContent(
+            state = state,
+            onBack = onBack,
+            onAssign = viewModel::assignModel,
+            onRetry = viewModel::retryEmbedding,
+            onRebuild = viewModel::rebuildEmbedding
+        )
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(20.dp))
     }
 }
 
 @Composable
-internal fun AiServiceContent(
-    state: SettingsUiState, onBack: () -> Unit, onOpenProvider: (Long) -> Unit,
-    onAssign: (ModelRole, Long?) -> Unit, onRetry: () -> Unit = {}, onRebuild: () -> Unit = {}
+internal fun ModelAssignmentContent(
+    state: SettingsUiState,
+    onBack: () -> Unit,
+    onAssign: (ModelRole, Long?) -> Unit,
+    onRetry: () -> Unit = {},
+    onRebuild: () -> Unit = {}
 ) {
-    val modelsByProvider = remember(state.models) { state.models.groupBy(AiModelEntity::providerId) }
-    MoReadSecondaryPage(title = "AI 服务", subtitle = "连接模型供应商，为不同阅读任务选择合适的模型。", onBack = onBack,
-        actions = { IconButton(onClick = { onOpenProvider(0) }) { Icon(Icons.Outlined.Add, "添加供应商") } }) {
+    MoReadSecondaryPage(
+        title = stringResource(R.string.settings_model_assignment),
+        subtitle = stringResource(R.string.settings_model_assignment_summary),
+        onBack = onBack
+    ) {
         if (!state.isLoaded) return@MoReadSecondaryPage
         item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("模型供应商", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                Text("${state.providers.size} 家 · ${state.models.size} 个模型", style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        items(state.providers, key = { "provider-${it.id}" }) { provider ->
-            ProviderRow(provider, modelsByProvider[provider.id].orEmpty()) { onOpenProvider(provider.id) }
-        }
-        item { DashedAddRow(label = "添加供应商", onClick = { onOpenProvider(0) }) }
-        item {
-            Text("模型分配", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.settings_model_assignment),
+                style = MaterialTheme.typography.titleMedium)
             Text("点击用途行选择模型，模型可以重复用于不同任务。", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -107,27 +100,12 @@ internal fun AiServiceContent(
 }
 
 @Composable
-private fun ProviderRow(provider: AiProviderEntity, models: List<AiModelEntity>, onClick: () -> Unit) {
-    Surface(onClick = onClick, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp),
-        color = sectionCardColor(), border = BorderStroke(1.dp, sectionHairline())) {
-        Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            AiIdentityIcon(providerBrand(provider.adapter, provider.name, provider.baseUrl), size = 54.dp)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(provider.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(models.take(2).joinToString(" · ") { it.modelName }.ifBlank { "添加模型后即可分配" },
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${ProviderProtocolPolicy.providerChatDialect(provider).label()} · ${models.size} 个模型",
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-            }
-            Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-@Composable
-internal fun ModelAssignmentCard(providers: List<AiProviderEntity>, models: List<AiModelEntity>,
-    assignments: Map<ModelRole, Long?>, onSelect: (ModelRole, Long?) -> Unit) {
+internal fun ModelAssignmentCard(
+    providers: List<AiProviderEntity>,
+    models: List<AiModelEntity>,
+    assignments: Map<ModelRole, Long?>,
+    onSelect: (ModelRole, Long?) -> Unit
+) {
     val providersById = providers.associateBy { it.id }
     val groups = listOf(
         "阅读与伴读" to listOf(ModelRole.CHAT, ModelRole.TRANSLATION, ModelRole.CHEAP, ModelRole.COMPANION_TOOLS, ModelRole.PROACTIVE_ANNOTATION, ModelRole.SUGGESTION),
@@ -155,8 +133,15 @@ internal fun ModelAssignmentCard(providers: List<AiProviderEntity>, models: List
 }
 
 @Composable
-internal fun ModelAssignmentRow(role: ModelRole, models: List<AiModelEntity>, providersById: Map<Long, AiProviderEntity>,
-    selectedModelId: Long?, fallback: AiModelEntity?, enabled: Boolean = true, onSelect: (Long?) -> Unit) {
+internal fun ModelAssignmentRow(
+    role: ModelRole,
+    models: List<AiModelEntity>,
+    providersById: Map<Long, AiProviderEntity>,
+    selectedModelId: Long?,
+    fallback: AiModelEntity?,
+    enabled: Boolean = true,
+    onSelect: (Long?) -> Unit
+) {
     var expanded by remember { mutableStateOf(false) }
     val selected = models.firstOrNull { it.id == selectedModelId }
     val invalidAssignment = selectedModelId != null && selected == null

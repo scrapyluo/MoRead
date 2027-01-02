@@ -75,7 +75,7 @@ sealed interface SettingsEvent {
     data class ShowMessage(val message: String) : SettingsEvent
 }
 
-/** 设置主页：Provider 列表（编辑与模型管理在 provider/{id} 二级页）、模型分配、外观、应用。 */
+/** 设置页共用状态：模型供应商、模型分配、外观、应用与伴读配置。 */
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val providerRepository: AiProviderRepository,

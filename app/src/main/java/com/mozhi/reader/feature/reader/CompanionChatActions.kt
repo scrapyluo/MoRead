@@ -1,12 +1,14 @@
 package com.mozhi.reader.feature.reader
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Summarize
+import androidx.compose.material.icons.outlined.Tune
 
 internal fun companionComposerActions(
     isStreaming: Boolean,
@@ -17,7 +19,9 @@ internal fun companionComposerActions(
     onGeneratePlotSummary: () -> Unit,
     onGenerateIllustration: () -> Unit,
     onToggleSpoilerProtection: () -> Unit,
-    onToggleMultiBubble: () -> Unit
+    onToggleMultiBubble: () -> Unit,
+    onOpenModelAssignment: () -> Unit,
+    onOpenCostControl: () -> Unit
 ): List<ComposerAction> = listOf(
     ComposerAction(
         icon = Icons.Outlined.Image,
@@ -52,5 +56,15 @@ internal fun companionComposerActions(
         label = "多气泡",
         selected = multiBubbleEnabled,
         onClick = onToggleMultiBubble
+    ),
+    ComposerAction(
+        icon = Icons.Outlined.Tune,
+        label = "模型分配",
+        onClick = onOpenModelAssignment
+    ),
+    ComposerAction(
+        icon = Icons.Outlined.Bolt,
+        label = "成本控制",
+        onClick = onOpenCostControl
     )
 )

@@ -80,6 +80,10 @@
     <string name="settings_vocabulary_summary">收藏的字词、释义与阅读语境</string>
     <string name="settings_section_ai">智能服务</string>
     <string name="settings_ai_services">AI 服务</string>
+    <string name="settings_model_providers">模型供应商</string>
+    <string name="settings_model_providers_summary">管理模型服务与可用模型。</string>
+    <string name="settings_model_assignment">模型分配</string>
+    <string name="settings_model_assignment_summary">为阅读与伴读、检索与媒体任务选择模型。</string>
     <string name="settings_ai_services_empty">还没有供应商，点进去添加一个</string>
     <string name="settings_ai_services_counts">%1$d 个供应商 · %2$d 个模型</string>
     <string name="settings_usage_log">模型用量</string>
@@ -184,7 +188,7 @@
     <string name="settings_annotation_voice_summary">批注可带一段语音，每日上限见「随读段评设置」</string>
     <string name="settings_annotation_image">段评附插图</string>
     <string name="settings_annotation_image_summary">每章挑画面感最强的段落配图，每章与每日上限见「随读段评设置」</string>
-    <string name="settings_annotation_image_no_backend">还没有可用的生图服务，暂时不会配图。请先在「AI 服务」里配置生图</string>
+    <string name="settings_annotation_image_no_backend">还没有可用的生图服务，暂时不会配图。请先在「智能服务 → 模型分配」里配置生图</string>
     <string name="number_stepper_decrease">%1$s 减小</string>
     <string name="number_stepper_increase">%1$s 增大</string>
     <string name="number_stepper_input">%1$s 数值，点按输入</string>

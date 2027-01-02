@@ -19,7 +19,9 @@ fun LibraryCompanionScreen(
     onOpenStats: () -> Unit,
     onLocate: (LocatedLibraryCitation) -> Unit,
     viewModel: LibraryCompanionViewModel = hiltViewModel(),
-    onOpenFavorite: (String) -> Unit = {}
+    onOpenFavorite: (String) -> Unit = {},
+    onOpenModelAssignment: () -> Unit = {},
+    onOpenCostControl: () -> Unit = {}
 ) {
     val session by viewModel.session.collectAsStateWithLifecycle()
     val catalog by viewModel.catalog.collectAsStateWithLifecycle()
@@ -63,6 +65,7 @@ fun LibraryCompanionScreen(
             onSelectPersona = viewModel::selectPersona,
             onPickBooks = { books = true }, onOpenStats = onOpenStats, onInfo = { information = true },
             onOpenPlans = { plans = true },
+            onOpenModelAssignment = onOpenModelAssignment, onOpenCostControl = onOpenCostControl,
             onInput = viewModel::setDraft, onSend = viewModel::send, onStop = viewModel::stop,
             isLoading = session.conversation != null && messages.conversationId != session.conversation?.id,
             onLocate = viewModel::locate,

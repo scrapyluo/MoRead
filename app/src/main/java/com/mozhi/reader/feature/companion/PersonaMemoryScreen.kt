@@ -325,7 +325,7 @@ private fun EmptyMemoryCard() {
             Text("还没有长期记忆", style = MaterialTheme.typography.titleSmall)
             Text(
                 "聊够 30 条消息、或结束一次至少 10 条的对话后，角色会把值得记住的内容沉淀下来。" +
-                    "需要向量模型（设置 → AI 服务 → 模型分配）才能建立记忆。",
+                    "需要向量模型（设置 → 智能服务 → 模型分配）才能建立记忆。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

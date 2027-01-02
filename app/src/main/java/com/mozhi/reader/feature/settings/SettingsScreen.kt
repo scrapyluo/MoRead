@@ -130,7 +130,8 @@ fun SettingsScreen(
     contentPadding: PaddingValues,
     onOpenReading: () -> Unit,
     onOpenTts: () -> Unit,
-    onOpenAiServices: () -> Unit,
+    onOpenModelProviders: () -> Unit,
+    onOpenModelAssignment: () -> Unit,
     onOpenAi: () -> Unit,
     onOpenBackup: () -> Unit,
     onOpenData: () -> Unit,
@@ -173,9 +174,16 @@ fun SettingsScreen(
             MoReadSection(title = stringResource(R.string.settings_section_ai), icon = Icons.Outlined.AutoAwesome, tone = SemanticSlot.AI) {
                 MoReadRow(
                     icon = Icons.Outlined.Hub,
-                    title = stringResource(R.string.settings_ai_services),
+                    title = stringResource(R.string.settings_model_providers),
                     subtitle = aiServiceSummary(state.providers.size, state.models.size),
-                    onClick = onOpenAiServices
+                    onClick = onOpenModelProviders
+                )
+                MoReadRowDivider()
+                MoReadRow(
+                    icon = Icons.Outlined.Tune,
+                    title = stringResource(R.string.settings_model_assignment),
+                    subtitle = stringResource(R.string.settings_model_assignment_summary),
+                    onClick = onOpenModelAssignment
                 )
                 MoReadRowDivider()
                 MoReadRow(
@@ -233,7 +241,8 @@ fun SettingsScreen(
 @Composable
 fun AiAndCompanionSettingsScreen(
     onBack: () -> Unit,
-    onOpenAiServices: () -> Unit,
+    onOpenModelProviders: () -> Unit,
+    onOpenModelAssignment: () -> Unit,
     onOpenAnnotationLimits: () -> Unit,
     onOpenWebSearch: () -> Unit,
     onOpenGlobalPresets: () -> Unit,
@@ -252,8 +261,10 @@ fun AiAndCompanionSettingsScreen(
     // 一级只放入口与一行状态摘要；开关都收进二级页，第一次打开不必读完二十行。
     MoReadSecondaryPage(title = stringResource(R.string.settings_ai_companion_title), onBack = onBack) {
         item {
-            MoReadSection(title = stringResource(R.string.settings_ai_services), icon = Icons.Outlined.AutoAwesome, tone = SemanticSlot.AI) {
-                MoReadRow(icon = Icons.Outlined.Hub, title = stringResource(R.string.settings_ai_services), subtitle = aiServiceSummary(state.providers.size, state.models.size), onClick = onOpenAiServices)
+            MoReadSection(title = stringResource(R.string.settings_section_ai), icon = Icons.Outlined.AutoAwesome, tone = SemanticSlot.AI) {
+                MoReadRow(icon = Icons.Outlined.Hub, title = stringResource(R.string.settings_model_providers), subtitle = aiServiceSummary(state.providers.size, state.models.size), onClick = onOpenModelProviders)
+                MoReadRowDivider()
+                MoReadRow(icon = Icons.Outlined.Tune, title = stringResource(R.string.settings_model_assignment), subtitle = stringResource(R.string.settings_model_assignment_summary), onClick = onOpenModelAssignment)
                 MoReadRowDivider()
                 MoReadRow(icon = Icons.Outlined.Language, title = stringResource(R.string.settings_web_search), subtitle = stringResource(R.string.settings_web_search_summary), onClick = onOpenWebSearch)
                 MoReadRowDivider()
@@ -692,7 +703,7 @@ private fun ShelfLayout.labelRes(): Int = when (this) {
     ShelfLayout.LIST -> R.string.shelf_layout_list
 }
 
-/** AI 服务入口行的副标题：没配过就写引导语，配过就报数。 */
+/** 模型供应商入口行的副标题：没配过就写引导语，配过就报数。 */
 @Composable
 private fun aiServiceSummary(providers: Int, models: Int): String =
     if (providers == 0) stringResource(R.string.settings_ai_services_empty)

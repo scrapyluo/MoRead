@@ -78,7 +78,9 @@ fun CompanionChatScreen(
     ) -> Unit = { _, _, _, _ -> },
     companionViewModel: ReaderCompanionViewModel = hiltViewModel(),
     mediaViewModel: ReaderSelectionMediaViewModel = hiltViewModel(),
-    onOpenFavorite: (String) -> Unit = {}
+    onOpenFavorite: (String) -> Unit = {},
+    onOpenModelAssignment: () -> Unit = {},
+    onOpenCostControl: () -> Unit = {}
 ) {
     CompanionChatPane(
         bookId = bookId,
@@ -87,7 +89,9 @@ fun CompanionChatScreen(
         mediaViewModel = mediaViewModel,
         onLocateInBook = onLocateInBook,
         onOpenFavorite = onOpenFavorite,
-        embedded = false
+        embedded = false,
+        onOpenModelAssignment = onOpenModelAssignment,
+        onOpenCostControl = onOpenCostControl
     )
 }
 
@@ -101,7 +105,9 @@ fun CompanionChatPane(
     mediaViewModel: ReaderSelectionMediaViewModel,
     onLocateInBook: (Int, Int, Int, String) -> Unit = { _, _, _, _ -> },
     embedded: Boolean = true,
-    onOpenFavorite: (String) -> Unit = {}
+    onOpenFavorite: (String) -> Unit = {},
+    onOpenModelAssignment: () -> Unit = {},
+    onOpenCostControl: () -> Unit = {}
 ) {
     val onBack = onClose
     val state by companionViewModel.uiState.collectAsStateWithLifecycle()
@@ -334,7 +340,9 @@ fun CompanionChatPane(
         },
         onToggleMultiBubble = {
             companionViewModel.setMultiBubbleEnabled(!state.multiBubbleEnabled)
-        }
+        },
+        onOpenModelAssignment = onOpenModelAssignment,
+        onOpenCostControl = onOpenCostControl
     )
 
     if (state.isSavingStoppedReply) AlertDialog(

@@ -77,6 +77,10 @@
     <string name="settings_vocabulary_summary">Saved words, definitions and reading context</string>
     <string name="settings_section_ai">AI</string>
     <string name="settings_ai_services">AI services</string>
+    <string name="settings_model_providers">Model providers</string>
+    <string name="settings_model_providers_summary">Manage model services and available models.</string>
+    <string name="settings_model_assignment">Model assignment</string>
+    <string name="settings_model_assignment_summary">Choose models for reading, companion, retrieval, and media tasks.</string>
     <string name="settings_ai_services_empty">No providers yet. Tap to add one.</string>
     <string name="settings_ai_services_counts">Providers: %1$d · Models: %2$d</string>
     <string name="settings_usage_log">Model usage</string>
@@ -181,7 +185,7 @@
     <string name="settings_annotation_voice_summary">Comments may include audio. Daily limits are in Reading comment settings.</string>
     <string name="settings_annotation_image">Images with comments</string>
     <string name="settings_annotation_image_summary">Illustrates the most visual passages of each chapter. Per-chapter and daily limits are in Reading comment settings.</string>
-    <string name="settings_annotation_image_no_backend">No image service is available yet, so no images will be made. Set one up under AI services first.</string>
+    <string name="settings_annotation_image_no_backend">No image service is available yet, so no images will be made. Set one up under AI → Model assignment first.</string>
     <string name="number_stepper_decrease">Decrease %1$s</string>
     <string name="number_stepper_increase">Increase %1$s</string>
     <string name="number_stepper_input">%1$s value, tap to type</string>

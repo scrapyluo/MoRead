@@ -132,7 +132,9 @@ class DictionaryLookupVisualTest {
         val book = mutableStateOf(false)
         compose.setContent {
             MoReadTheme {
-                SettingsScreen(PaddingValues(0.dp), {}, {}, {}, {}, {}, {}, {}, settings)
+                SettingsScreen(PaddingValues(0.dp), onOpenReading = {}, onOpenTts = {},
+                    onOpenModelProviders = {}, onOpenModelAssignment = {}, onOpenAi = {},
+                    onOpenBackup = {}, onOpenData = {}, onOpenAbout = {}, viewModel = settings)
                 if (book.value) VocabularyDialog(onDismiss = { book.value = false }, viewModel = vm)
             }
         }

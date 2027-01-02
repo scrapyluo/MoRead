@@ -107,7 +107,8 @@ import com.mozhi.reader.feature.reader.stage.StageViewModel
 import com.mozhi.reader.feature.settings.AboutSettingsScreen
 import com.mozhi.reader.feature.settings.UpdateHistoryScreen
 import com.mozhi.reader.feature.settings.AiAndCompanionSettingsScreen
-import com.mozhi.reader.feature.settings.AiServiceScreen
+import com.mozhi.reader.feature.settings.ModelAssignmentScreen
+import com.mozhi.reader.feature.settings.ModelProvidersScreen
 import com.mozhi.reader.feature.settings.AnnotationPromptSettingsScreen
 import com.mozhi.reader.feature.settings.ApiLogScreen
 import com.mozhi.reader.feature.settings.TraceCallsScreen
@@ -298,7 +299,8 @@ fun MoReadApp(
                         viewModel = hiltViewModel(entry),
                         onOpenReading = { navController.navigate("settings-reading") },
                         onOpenTts = { navController.navigate("tts-settings") },
-                        onOpenAiServices = { navController.navigate("ai-services") },
+                        onOpenModelProviders = { navController.navigate("model-providers") },
+                        onOpenModelAssignment = { navController.navigate("model-assignments") },
                         onOpenAi = { navController.navigate("settings-ai") },
                         onOpenBackup = { navController.navigate("backup-settings") },
                         onOpenData = { navController.navigate("settings-data") },
@@ -358,7 +360,8 @@ fun MoReadApp(
                     }
                     AiAndCompanionSettingsScreen(
                         onBack = navController::popBackStack,
-                        onOpenAiServices = { navController.navigate("ai-services") },
+                        onOpenModelProviders = { navController.navigate("model-providers") },
+                        onOpenModelAssignment = { navController.navigate("model-assignments") },
                         onOpenAnnotationLimits = { navController.navigate("annotation-limits") },
                         onOpenWebSearch = { navController.navigate("web-search-settings") },
                         onOpenGlobalPresets = { navController.navigate("global-presets") },
@@ -375,7 +378,9 @@ fun MoReadApp(
                     )
                 }
                 settingsComposable("settings-cost", navController) { entry ->
-                    val settingsEntry = remember(entry) { navController.getBackStackEntry(RootDestination.Settings.route) }
+                    val settingsEntry = remember(entry) {
+                        runCatching { navController.getBackStackEntry(RootDestination.Settings.route) }.getOrNull() ?: entry
+                    }
                     com.mozhi.reader.feature.settings.CompanionCostSettingsScreen(
                         onBack = navController::popBackStack,
                         viewModel = hiltViewModel<SettingsViewModel>(settingsEntry)
@@ -452,17 +457,26 @@ fun MoReadApp(
                 settingsComposable("update-history", navController) {
                     UpdateHistoryScreen(onBack = navController::popBackStack)
                 }
-                settingsComposable("ai-services", navController) { entry ->
-                    // AI 服务与设置页共用同一个热状态，避免推入二级页时重新订阅数据库，
-                    // 先画一帧空列表再补内容造成的闪烁。
+                settingsComposable("model-providers", navController) { entry ->
+                    // 与设置页共用同一个热状态，避免推入二级页时重新订阅数据库；
+                    // 从伴读等其它流程进入时没有设置根页面，改用当前路由自己的作用域。
                     val settingsEntry = remember(entry) {
-                        navController.getBackStackEntry(RootDestination.Settings.route)
+                        runCatching { navController.getBackStackEntry(RootDestination.Settings.route) }.getOrNull() ?: entry
                     }
-                    AiServiceScreen(
+                    ModelProvidersScreen(
                         onBack = navController::popBackStack,
                         onOpenProvider = { providerId ->
                             navController.navigate("provider/$providerId")
                         },
+                        viewModel = hiltViewModel<SettingsViewModel>(settingsEntry)
+                    )
+                }
+                settingsComposable("model-assignments", navController) { entry ->
+                    val settingsEntry = remember(entry) {
+                        runCatching { navController.getBackStackEntry(RootDestination.Settings.route) }.getOrNull() ?: entry
+                    }
+                    ModelAssignmentScreen(
+                        onBack = navController::popBackStack,
                         viewModel = hiltViewModel<SettingsViewModel>(settingsEntry)
                     )
                 }
@@ -620,6 +634,8 @@ fun MoReadApp(
                                 navController.navigate("companion-chat/$bookId")
                             },
                             onOpenListenPlayer = { bookId -> navController.navigate("listen/$bookId") },
+                            onOpenModelAssignment = { navController.navigate("model-assignments") },
+                            onOpenCostControl = { navController.navigate("settings-cost") },
                             onOpenStage = { bookId, chapterIndex, offset ->
                                 navController.navigate("stage/$bookId?chapter=$chapterIndex&offset=$offset")
                             },
@@ -740,6 +756,8 @@ fun MoReadApp(
                             companionViewModel = companionViewModel,
                             onBack = navController::popBackStack,
                             onOpenFavorite = { favoriteId -> navController.navigate("favorite/$favoriteId") },
+                            onOpenModelAssignment = { navController.navigate("model-assignments") },
+                            onOpenCostControl = { navController.navigate("settings-cost") },
                             onLocateInBook = { chapterIndex, start, end, sourceAnchorJson ->
                                 navController.previousBackStackEntry?.savedStateHandle?.let { handle ->
                                     handle.requestReaderLocate(ReaderLocateRequest(chapterIndex, start, end, sourceAnchorJson))
@@ -754,6 +772,8 @@ fun MoReadApp(
                         onBack = navController::popBackStack,
                         onOpenStats = { navController.navigate("companion-stats") },
                         onOpenFavorite = { favoriteId -> navController.navigate("favorite/$favoriteId") },
+                        onOpenModelAssignment = { navController.navigate("model-assignments") },
+                        onOpenCostControl = { navController.navigate("settings-cost") },
                         onLocate = { location ->
                             navController.navigate("reader/${location.bookId}")
                             navController.currentBackStackEntry?.savedStateHandle?.let { handle ->
