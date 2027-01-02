@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.res.stringResource
+import com.mozhi.reader.ai.chat.CompanionKeepAlive
 import com.mozhi.reader.ai.provider.AiProviderRepository
 import com.mozhi.reader.ai.provider.ModelPriceLookup
 import com.mozhi.reader.core.datastore.UsageDisplaySettings
@@ -75,6 +76,9 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var dictionaries: LocalDictionaryRepository
 
+    @Inject
+    lateinit var companionKeepAlive: CompanionKeepAlive
+
     private val dictionaryViewModel: EnglishLearningViewModel by viewModels()
     private val externalDictionaryVisible = MutableStateFlow(false)
     private var externalDictionaryConsumed = false
@@ -96,6 +100,18 @@ class MainActivity : ComponentActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (readerHardwareKeyHandler?.invoke(event) == true) return true
         return super.dispatchKeyEvent(event)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        companionKeepAlive.onAppForegrounded()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // 用 onPause 而不是 onStop：熄屏/回桌面时此刻界面仍算可见，Android 12+ 允许在此启动前台服务；
+        // 旋转屏幕等配置变更会重建 Activity，不算真正退到后台，避免保活通知闪一下。
+        if (!isChangingConfigurations) companionKeepAlive.onAppBackgrounded()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

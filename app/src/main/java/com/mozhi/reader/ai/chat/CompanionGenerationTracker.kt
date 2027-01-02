@@ -26,6 +26,12 @@ class CompanionGenerationTracker @Inject constructor() {
 
     fun isActive(conversationId: Long): Boolean = conversationId in running.value
 
+    /** 是否有任意会话正在生成；后台保活据此起停前台服务。 */
+    fun observeAnyActive(): Flow<Boolean> =
+        running.map { it.isNotEmpty() }.distinctUntilChanged()
+
+    fun isAnyActive(): Boolean = running.value.isNotEmpty()
+
     fun begin(conversationId: Long, job: Job) {
         running.update { it + (conversationId to job) }
     }
@@ -40,5 +46,12 @@ class CompanionGenerationTracker @Inject constructor() {
         job.cancel()
         end(conversationId)
         return true
+    }
+
+    /** 取消全部在跑的生成；直接取消 job，不经过界面层的残段保存。 */
+    fun cancelAll() {
+        val jobs = running.value.values.toList()
+        running.value = emptyMap()
+        jobs.forEach { it.cancel() }
     }
 }
