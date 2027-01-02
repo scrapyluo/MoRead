@@ -79,6 +79,7 @@ import com.mozhi.reader.core.database.entity.TtsVoiceEntity
         com.mozhi.reader.core.database.entity.BookCharacterPartEntity::class,
         com.mozhi.reader.core.database.entity.BookCharacterDossierEntity::class,
         com.mozhi.reader.core.usage.ModelUsageRecord::class,
+        com.mozhi.reader.core.usage.ModelUsageDailyEntity::class,
         FavoriteConversationEntity::class
     ],
     version = MoReadDatabase.VERSION,
@@ -105,6 +106,6 @@ abstract class MoReadDatabase : RoomDatabase() {
     abstract fun modelUsageDao(): com.mozhi.reader.core.usage.ModelUsageDao
 
     companion object {
-        const val VERSION = 38
+        const val VERSION = 39
     }
 }

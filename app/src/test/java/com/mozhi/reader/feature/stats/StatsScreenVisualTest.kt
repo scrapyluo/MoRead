@@ -26,6 +26,8 @@ import coil3.request.allowHardware
 import com.mozhi.reader.core.database.entity.*
 import com.mozhi.reader.core.datastore.StatsWidget
 import com.mozhi.reader.core.datastore.StatsWidgets
+import com.mozhi.reader.core.usage.ModelUsageDailyEntity
+import com.mozhi.reader.core.usage.ModelUsageKind
 import com.mozhi.reader.ui.theme.AppearanceSettings
 import com.mozhi.reader.ui.theme.MoReadTheme
 import com.mozhi.reader.ui.theme.ThemeMode
@@ -82,7 +84,24 @@ class StatsScreenVisualTest {
             ReadingHourlyEntity(1, today.withDayOfMonth(day).toEpochDay(), 7, 15 * 60_000), ReadingHourlyEntity(2, today.withDayOfMonth(day).toEpochDay(), 22, 20 * 60_000)) }
         val tags = listOf("文学", "历史", "小说", "旅行", "社会", "治愈", "城市", "人文").mapIndexed { i, name -> BookTagEntity(i + 1L, name, "blue", createdAt = 1) }
         val refs = books.flatMap { book -> listOf(BookTagRefEntity(book.id, book.id), BookTagRefEntity(book.id, 1), BookTagRefEntity(book.id, 8)) }
-        return buildStatsState(days, books, 28, 16, StatsSelection(period, today), today, hours, tags, refs)
+        val selection = StatsSelection(period, today)
+        val modelRows = listOf(
+            ModelUsageDailyEntity(epochDay = today.toEpochDay(), providerName = "OpenAI", modelName = "gpt-5",
+                kind = ModelUsageKind.CHAT, modelId = 1, calls = 12, inputTokens = 120_000, outputTokens = 18_000,
+                cacheReadTokens = 60_000, cacheWriteTokens = 0, reasoningTokens = 2_000),
+            ModelUsageDailyEntity(epochDay = today.toEpochDay(), providerName = "Anthropic", modelName = "claude-haiku-5-5",
+                kind = ModelUsageKind.CHAT, modelId = 2, calls = 5, inputTokens = 40_000, outputTokens = 6_000,
+                cacheReadTokens = 30_000, cacheWriteTokens = 4_000)
+        )
+        val models = listOf(
+            AiModelEntity(id = 1, providerId = 1, modelName = "gpt-5", createdAt = 1,
+                inputPricePerMillion = 1.0, outputPricePerMillion = 4.0, cacheReadPricePerMillion = 0.25),
+            AiModelEntity(id = 2, providerId = 2, modelName = "claude-haiku-5-5", createdAt = 1,
+                inputPricePerMillion = 1.0, outputPricePerMillion = 5.0, cacheReadPricePerMillion = 0.1,
+                cacheWriteShortPricePerMillion = 1.25)
+        )
+        val modelUsage = buildModelUsageStats(modelRows, selection, today, com.mozhi.reader.ai.provider.ModelPriceLookup(models))
+        return buildStatsState(days, books, 28, 16, selection, today, hours, tags, refs, modelUsage)
     }
 
     private fun show(
@@ -220,6 +239,17 @@ class StatsScreenVisualTest {
         compose.onNodeWithContentDescription("关闭阅读时间线").performClick()
         scrollTo("作者云")
         capture("stats-clouds-dark-small.png")
+    }
+
+    @Test fun modelUsageWidgetShowsModelsTokensAndCacheHitRate() {
+        show()
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val title = context.getString(com.mozhi.reader.R.string.stats_model_usage_title)
+        compose.onNodeWithTag("stats-list").performScrollToNode(hasTestTag("stats-card-$title"))
+        compose.onNodeWithText("gpt-5").assertIsDisplayed()
+        compose.onNodeWithText("claude-haiku-5-5").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(com.mozhi.reader.R.string.stats_model_usage_cache_hit)).assertIsDisplayed()
+        capture("stats-models-light.png")
     }
 
     @Test @Config(qualifiers = "w1176dp-h960dp-mdpi")

@@ -17,7 +17,8 @@ enum class StatsWidget(val title: String, val description: String) {
     TIMELINE("阅读时间线", "看见每本书的阅读日期与连续跨度"),
     BOOKS("阅读排行", "这个周期里读得最多的书"),
     TAGS("标签云", "从书籍标签看阅读偏好"),
-    AUTHORS("作者云", "与哪些作者相处得最多")
+    AUTHORS("作者云", "与哪些作者相处得最多"),
+    MODELS("模型用量", "这个周期的模型调用次数、token、缓存命中率与估算花费")
 }
 
 data class StatsWidgets(

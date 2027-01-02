@@ -120,6 +120,7 @@ internal fun StatsDashboard(
                     StatsWidget.TAGS -> StatsCloud("标签云", "字号按本期阅读时长呈现", state.tags, "给读过的书添加标签，阅读偏好就会出现在这里。")
                     StatsWidget.AUTHORS -> StatsCloud("作者云", "本期与你相伴的作者", state.authors, "阅读后，这里会汇集书籍的作者。")
                     StatsWidget.HEATMAP -> StatsHeatmap(state, onDay)
+                    StatsWidget.MODELS -> StatsModelUsage(state)
                 }
             }
         }
