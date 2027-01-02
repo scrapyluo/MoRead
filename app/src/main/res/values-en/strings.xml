@@ -778,6 +778,9 @@
     <string name="knowledge_notification_done_text">%1$d characters. Open Characters in the reader to see them</string>
     <string name="knowledge_notification_failed_title">Character profiles were not finished · %1$s</string>
     <string name="knowledge_notification_failed">%1$s</string>
+    <string name="companion_notification_channel">Companion replies in progress</string>
+    <string name="companion_notification_title">Companion is replying</string>
+    <string name="companion_notification_text">Return to the app to see progress</string>
     <string name="characters_orb_running">Drawing up the cast list. Tap to view</string>
     <string name="characters_orb_running_count">Profiling characters %1$s. Tap to view</string>
     <string name="characters_orb_done">%1$d character profiles are ready. Tap to view</string>

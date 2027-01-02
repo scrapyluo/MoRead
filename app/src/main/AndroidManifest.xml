@@ -451,6 +451,11 @@
             android:name=".ai.knowledge.KnowledgeTaskService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <!-- 伴读后台保活：应用退到后台且仍有回复在生成时保持联网，生成结束或回到应用即退出。 -->
+        <service
+            android:name=".ai.chat.CompanionKeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <!-- 笔记导出分享用：cache/export 下的 Markdown 经内容 URI 交给其他应用。 -->
         <provider
             android:name="androidx.core.content.FileProvider"
