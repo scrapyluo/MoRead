@@ -249,4 +249,6 @@ private val EXPLICIT_CHAPTER_TITLE = Regex(
     option = RegexOption.IGNORE_CASE
 )
 
-private fun String.isExplicitChapterTitle(): Boolean = EXPLICIT_CHAPTER_TITLE.containsMatchIn(this)
+private fun String.isExplicitChapterTitle(): Boolean = hasExplicitChapterTitle()
+
+internal fun String.hasExplicitChapterTitle(): Boolean = EXPLICIT_CHAPTER_TITLE.containsMatchIn(this)

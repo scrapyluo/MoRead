@@ -86,6 +86,7 @@ internal fun ReaderPane(
     illustrations: List<ReaderIllustrationMark> = emptyList(),
     transientHighlight: TransientHighlightSpan? = null,
     onAiAction: (action: SelectionAiAction, selection: String, context: String) -> Unit,
+    onCompanionQuote: (selection: String, chapterIndex: Int, offset: Int) -> Unit = { _, _, _ -> },
     onAnnotationAction: (selection: String, range: IntRange, anchorTopPx: Int) -> Unit,
     onAnnotationClick: (annotationIds: List<Long>) -> Unit,
     onIllustrationClick: (illustrationIds: List<Long>) -> Unit = {},
@@ -570,6 +571,14 @@ internal fun ReaderPane(
                     val range = selection.bodyRange()
                     if (text.isNotBlank() && range != null) {
                         onAiAction(action, text, controller.contextAround(range))
+                    }
+                    selection.clear()
+                },
+                onCompanion = {
+                    val text = selection.selectedText()
+                    val range = selection.bodyRange()
+                    if (text.isNotBlank() && range != null) {
+                        onCompanionQuote(text, active.chapterIndex, range.first)
                     }
                     selection.clear()
                 },

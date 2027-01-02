@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.BorderColor
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Headphones
@@ -61,7 +62,8 @@ internal fun BoxScope.SelectionToolbar(
     onCopy: () -> Unit,
     onDismiss: () -> Unit,
     onDictionary: () -> Unit = {},
-    extras: Set<String> = emptySet()
+    extras: Set<String> = emptySet(),
+    onCompanion: () -> Unit = {}
 ) {
     // 第一排只放常用几项，其余收进「更多」；不再放「取消」——点选区外或按返回键即可退出。
     val (primary, overflow) = remember(extras, onEdit != null) { SelectionToolbarItems.split(extras, onEdit != null) }
@@ -71,6 +73,7 @@ internal fun BoxScope.SelectionToolbar(
         SelectionToolbarItems.COPY to onCopy,
         SelectionToolbarItems.DICTIONARY to onDictionary,
         SelectionToolbarItems.TRANSLATE to { onAi(SelectionAiAction.TRANSLATE) },
+        SelectionToolbarItems.COMPANION to onCompanion,
         SelectionToolbarItems.ASK to { onAi(SelectionAiAction.ASK) },
         SelectionToolbarItems.ANALYZE to { onAi(SelectionAiAction.ANALYZE) },
         SelectionToolbarItems.PARAGRAPH to onParagraphTranslation,
@@ -128,6 +131,7 @@ private fun selectionToolIcon(id: String): ImageVector = when (id) {
     SelectionToolbarItems.COPY -> Icons.Outlined.ContentCopy
     SelectionToolbarItems.DICTIONARY -> Icons.AutoMirrored.Outlined.MenuBook
     SelectionToolbarItems.TRANSLATE -> SelectionAiAction.TRANSLATE.toolbarIcon()
+    SelectionToolbarItems.COMPANION -> Icons.Outlined.ChatBubbleOutline
     SelectionToolbarItems.ASK -> SelectionAiAction.ASK.toolbarIcon()
     SelectionToolbarItems.ANALYZE -> SelectionAiAction.ANALYZE.toolbarIcon()
     SelectionToolbarItems.PARAGRAPH -> Icons.Outlined.Translate
@@ -142,6 +146,7 @@ internal fun selectionToolLabel(id: String): String = stringResource(when (id) {
     SelectionToolbarItems.COPY -> R.string.selection_copy
     SelectionToolbarItems.DICTIONARY -> R.string.selection_dictionary
     SelectionToolbarItems.TRANSLATE -> R.string.selection_translate
+    SelectionToolbarItems.COMPANION -> R.string.selection_companion
     SelectionToolbarItems.ASK -> R.string.selection_ask
     SelectionToolbarItems.ANALYZE -> R.string.selection_analyze
     SelectionToolbarItems.PARAGRAPH -> R.string.selection_paragraph

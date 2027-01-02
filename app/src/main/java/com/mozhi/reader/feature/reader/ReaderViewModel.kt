@@ -963,6 +963,42 @@ class ReaderViewModel @Inject constructor(
         }
     }
 
+    /**
+     * 选区「伴读」引用标记：用目录树定位到选区所在的最小目录单元。
+     * 同一章节有多个目录项（章内锚点）时解析各自在正文中的偏移；解析失败退回章节标题。
+     */
+    suspend fun companionQuoteMarker(
+        chapterIndex: Int,
+        selectionOffset: Int,
+        selectedText: String
+    ): String {
+        val entries = mutableState.value.tocEntries
+        val linked = entries.filter { it.chapterIndex == chapterIndex }
+        val offsets: Map<Int, Int?> = if (linked.size > 1) {
+            linked.associate { entry ->
+                val hasFragment = entry.href.substringAfter('#', "").isNotBlank()
+                entry.orderIndex to if (!hasFragment) 0 else {
+                    resolveEpubTarget(chapterIndex, entry.href, chapterIndex)?.offset
+                }
+            }
+        } else {
+            emptyMap()
+        }
+        val selected = selectCompanionQuoteTocEntry(entries, chapterIndex, selectionOffset) { entry ->
+            if (linked.size <= 1) 0 else offsets[entry.orderIndex]
+        }
+        val path = selected?.let { companionQuoteTocPath(entries, it) }.orEmpty()
+        val chapterTitle = chapterEntities.firstOrNull { it.chapterIndex == chapterIndex }?.title
+            ?: mutableState.value.chapters.getOrNull(chapterIndex)?.title
+            ?: ""
+        return companionQuoteMarker(
+            chapterNumber = chapterIndex + 1,
+            chapterTitle = chapterTitle,
+            tocPath = path,
+            selectedText = selectedText
+        )
+    }
+
     /** 点击正文脚注/标注链接时先解析并读取目标内容，是否真正跳转由用户决定。 */
     suspend fun previewEpubLink(link: ReaderPageLink): EpubLinkPreview? {
         if (link.href.startsWith("http://", true) || link.href.startsWith("https://", true)) {

@@ -211,6 +211,14 @@ class ReaderCompanionViewModel @Inject constructor(
         }
     }
 
+    /** 选区「伴读」入口：把引用追加到当前角色草稿末尾，沿用草稿的角色归属规则。 */
+    fun appendComposerDraft(quote: String) {
+        val current = session.value
+        val owner = current.personaId ?: return
+        val updated = appendCompanionQuote(current.composerDraft.visibleTo(owner), quote)
+        session.value = current.copy(composerDraft = current.composerDraft.edit(owner, updated))
+    }
+
     private val bookId = MutableStateFlow<Long?>(null)
     private val session = MutableStateFlow(SessionState())
     private var streamJob: Job? = null

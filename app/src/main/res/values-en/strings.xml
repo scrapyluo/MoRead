@@ -693,6 +693,7 @@
     <string name="selection_copy">Copy</string>
     <string name="selection_dictionary">Dictionary</string>
     <string name="selection_translate">Translate</string>
+    <string name="selection_companion">Companion</string>
     <string name="selection_ask">Ask</string>
     <string name="selection_analyze">Explain</string>
     <string name="selection_paragraph">Translate paragraph</string>
@@ -700,7 +701,7 @@
     <string name="selection_image">Illustrate</string>
     <string name="selection_edit">Edit</string>
     <string name="selection_toolbar_settings_title">Selection toolbar</string>
-    <string name="selection_toolbar_settings_hint">Highlight, copy, dictionary, translate and ask are always shown; turn on any of the actions below to show them too. The rest are under More.</string>
+    <string name="selection_toolbar_settings_hint">Highlight, copy, dictionary, translate and companion are always shown; turn on any of the actions below to show them too. The rest are under More.</string>
     <string name="selection_toolbar_show_first_row">Show in the first row</string>
     <string name="settings_language_learning">Language learning</string>
     <string name="settings_language_learning_summary">Dictionaries, vocabulary and translation language</string>

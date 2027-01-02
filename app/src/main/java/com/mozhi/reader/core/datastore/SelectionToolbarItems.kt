@@ -9,6 +9,7 @@ object SelectionToolbarItems {
     const val COPY = "copy"
     const val DICTIONARY = "dictionary"
     const val TRANSLATE = "translate"
+    const val COMPANION = "companion"
     const val ASK = "ask"
     const val ANALYZE = "analyze"
     const val PARAGRAPH = "paragraph"
@@ -16,8 +17,8 @@ object SelectionToolbarItems {
     const val IMAGE = "image"
     const val EDIT = "edit"
 
-    val PRIMARY = listOf(ANNOTATE, COPY, DICTIONARY, TRANSLATE, ASK)
-    val OPTIONAL = listOf(ANALYZE, PARAGRAPH, SPEAK, IMAGE, EDIT)
+    val PRIMARY = listOf(ANNOTATE, COPY, DICTIONARY, TRANSLATE, COMPANION)
+    val OPTIONAL = listOf(ASK, ANALYZE, PARAGRAPH, SPEAK, IMAGE, EDIT)
 
     /** 第一排与「更多」各自的顺序；[editable] = false 时（正文不可编辑）去掉编辑。 */
     fun split(extras: Set<String>, editable: Boolean): Pair<List<String>, List<String>> {

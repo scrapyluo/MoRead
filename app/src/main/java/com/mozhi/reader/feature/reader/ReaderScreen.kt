@@ -777,6 +777,18 @@ fun ReaderScreen(
                             chapterTitle = chapterTitle
                         )
                     }
+                val paneCompanionQuote: (String, Int, Int) -> Unit =
+                    { selectionText, chapterIndex, offset ->
+                        coroutineScope.launch {
+                            val marker = viewModel.companionQuoteMarker(chapterIndex, offset, selectionText)
+                            companionViewModel.appendComposerDraft(marker)
+                            if (wideWindow) {
+                                if (!companionPaneVisible) viewModel.setCompanionSidePaneEnabled(true)
+                            } else {
+                                onOpenCompanionChat(bookId)
+                            }
+                        }
+                    }
                 val paneAnnotationAction: (String, IntRange, Int) -> Unit =
                     { selectedText, range, anchorTopPx ->
                         // 即划即改：一击先落上次样式的划线，浮条随后浮出供实时微调
@@ -866,6 +878,7 @@ fun ReaderScreen(
                         transientHighlight = paneListenHighlight,
                         listenPlaying = listenState?.takeIf { it.bookId == bookId }?.isPlaying == true,
                         onAiAction = paneAiAction,
+                        onCompanionQuote = paneCompanionQuote,
                         onAnnotationAction = paneAnnotationAction,
                         onAnnotationClick = paneAnnotationClick,
                         onIllustrationClick = paneIllustrationClick,
@@ -896,6 +909,7 @@ fun ReaderScreen(
                         illustrations = buttonMarks,
                         transientHighlight = paneListenHighlight,
                         onAiAction = paneAiAction,
+                        onCompanionQuote = paneCompanionQuote,
                         onAnnotationAction = paneAnnotationAction,
                         onAnnotationClick = paneAnnotationClick,
                         onIllustrationClick = paneIllustrationClick,
