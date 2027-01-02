@@ -102,13 +102,14 @@ class MainActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
-    override fun onStart() {
-        super.onStart()
+    override fun onResume() {
+        super.onResume()
         companionKeepAlive.onAppForegrounded()
     }
 
-    override fun onStop() {
-        super.onStop()
+    override fun onPause() {
+        super.onPause()
+        // 用 onPause 而不是 onStop：熄屏/回桌面时此刻界面仍算可见，Android 12+ 允许在此启动前台服务；
         // 旋转屏幕等配置变更会重建 Activity，不算真正退到后台，避免保活通知闪一下。
         if (!isChangingConfigurations) companionKeepAlive.onAppBackgrounded()
     }

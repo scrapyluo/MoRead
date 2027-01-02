@@ -2,6 +2,7 @@ package com.mozhi.reader.ai.chat
 
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import androidx.core.content.ContextCompat
 import com.mozhi.reader.core.di.ApplicationScope
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -48,7 +49,7 @@ class CompanionKeepAlive @Inject constructor(
             appInBackground = true
             tracker.isAnyActive()
         }
-        // 在 Activity onStop 的当口同步启动，落在 Android 12+「从可见状态转入后台」的启动豁免窗口内。
+        // 在 Activity onPause 的当口同步启动：界面仍算可见，满足 Android 12+ 对后台启动前台服务的限制。
         if (start) startService()
     }
 
@@ -60,14 +61,14 @@ class CompanionKeepAlive @Inject constructor(
     private fun startService() {
         synchronized(lock) {
             if (serviceRequested) return
-            // 失败只是少了保活，不影响正在进行的生成。
+            // 失败只是少了保活，不影响正在进行的生成；记一条日志便于排查。
             runCatching {
                 ContextCompat.startForegroundService(
                     context,
                     Intent(context, CompanionKeepAliveService::class.java)
                 )
                 serviceRequested = true
-            }
+            }.onFailure { Log.w(TAG, "startForegroundService failed", it) }
         }
     }
 
@@ -77,5 +78,9 @@ class CompanionKeepAlive @Inject constructor(
             serviceRequested = false
             runCatching { context.stopService(Intent(context, CompanionKeepAliveService::class.java)) }
         }
+    }
+
+    private companion object {
+        const val TAG = "CompanionKeepAlive"
     }
 }

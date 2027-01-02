@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.os.PowerManager
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.mozhi.reader.MainActivity
@@ -48,6 +49,7 @@ class CompanionKeepAliveService : Service() {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
         )
         acquireWakeLock()
+        Log.i(TAG, "started")
         serviceScope.launch {
             tracker.observeAnyActive().collect { active ->
                 if (active) {
@@ -71,6 +73,7 @@ class CompanionKeepAliveService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
 
     override fun onDestroy() {
+        Log.i(TAG, "stopped")
         serviceScope.cancel()
         wakeLock?.takeIf { it.isHeld }?.runCatching { release() }
         super.onDestroy()
@@ -119,6 +122,7 @@ class CompanionKeepAliveService : Service() {
     }
 
     private companion object {
+        const val TAG = "CompanionKeepAlive"
         const val CHANNEL_ID = "companion_generating"
         const val NOTIFICATION_ID = 4108
         const val WAKE_LOCK_TIMEOUT_MS = 10 * 60_000L
