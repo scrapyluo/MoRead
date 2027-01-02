@@ -1,14 +1,22 @@
 package com.mozhi.reader.feature.settings
 
 import android.widget.Toast
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -24,7 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -34,6 +41,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.mozhi.reader.BuildConfig
 import com.mozhi.reader.core.update.AppUpdateDownloadService
 import com.mozhi.reader.core.update.AppUpdateInstaller
+import com.mozhi.reader.feature.reader.AiMarkdown
 
 @Composable
 fun AppUpdatePrompt(viewModel: AppUpdateViewModel = hiltViewModel()) {
@@ -65,12 +73,15 @@ fun AppUpdatePrompt(viewModel: AppUpdateViewModel = hiltViewModel()) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(release.title, style = MaterialTheme.typography.titleSmall)
                 if (release.notes.isNotBlank()) {
-                    Text(
-                        release.notes,
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 10,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    // 更新说明是 Markdown（含「更新说明 / 使用说明」分节与列表）：有界高度内滚动渲染。
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 320.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        AiMarkdown(release.notes, Modifier.fillMaxWidth())
+                    }
                 }
                 if (state.update.downloading) {
                     val progress = state.update.downloadProgress
@@ -97,7 +108,10 @@ fun AppUpdatePrompt(viewModel: AppUpdateViewModel = hiltViewModel()) {
 }
 
 @Composable
-internal fun AppUpdateCard(viewModel: AppUpdateViewModel = hiltViewModel()) {
+internal fun AppUpdateCard(
+    viewModel: AppUpdateViewModel = hiltViewModel(),
+    onOpenHistory: () -> Unit = {}
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -165,6 +179,21 @@ internal fun AppUpdateCard(viewModel: AppUpdateViewModel = hiltViewModel()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("启动时自动检查", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             Switch(checked = state.autoCheck, onCheckedChange = viewModel::setAutoCheck)
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onOpenHistory)
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("更新历史", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Icon(
+                Icons.Outlined.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

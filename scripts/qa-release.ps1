@@ -1,6 +1,7 @@
 param(
     [int]$BuildNumber = 0,
     [string]$Notes = "",
+    [string]$NotesFile = "",
     [switch]$SkipBuild,
     [switch]$NoOpen,
     [switch]$SkipGitHub,
@@ -261,10 +262,19 @@ Write-Host "Package: $packageName  Version: $versionName ($versionCode)"
 
 $tag = "v$versionName"
 $title = "QA $versionName"
+$commit = (& git rev-parse --short HEAD)
+$subject = (& git log -1 --pretty=%s)
+# Release notes: -Notes wins over -NotesFile (UTF-8, multi-line Markdown); fall back to the commit line.
+if (-not $Notes -and $NotesFile) {
+    $notesPath = $NotesFile
+    if (-not [System.IO.Path]::IsPathRooted($notesPath)) { $notesPath = Join-Path $root $notesPath }
+    if (-not (Test-Path $notesPath)) { throw "Notes file not found: $notesPath" }
+    $Notes = ([System.IO.File]::ReadAllText($notesPath, [System.Text.Encoding]::UTF8)).Trim()
+}
 if (-not $Notes) {
-    $commit = (& git rev-parse --short HEAD)
-    $subject = (& git log -1 --pretty=%s)
     $Notes = "QA debug build for device testing (package com.mozhi.reader.qa).`n`nCommit: $commit $subject"
+} elseif ($Notes -notmatch '(?m)^Commit: ') {
+    $Notes = $Notes.TrimEnd() + "`n`nCommit: $commit $subject"
 }
 $assetName = "MoRead-QA-$versionName.apk"
 $curl = Join-Path $env:SystemRoot "System32\curl.exe"

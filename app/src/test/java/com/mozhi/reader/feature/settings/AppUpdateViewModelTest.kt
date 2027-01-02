@@ -2,8 +2,11 @@ package com.mozhi.reader.feature.settings
 
 import com.mozhi.reader.core.update.AppUpdateRepository
 import com.mozhi.reader.core.update.AppUpdateState
+import com.mozhi.reader.core.update.ReleaseHistoryState
 import com.mozhi.reader.core.update.UpdatePreferencesStore
 import com.mozhi.reader.core.update.UpdateRelease
+import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
@@ -34,6 +37,7 @@ class AppUpdateViewModelTest {
     private val repository = mockk<AppUpdateRepository>()
     private val preferences = mockk<UpdatePreferencesStore>()
     private val state = MutableStateFlow(AppUpdateState())
+    private val historyState = MutableStateFlow(ReleaseHistoryState())
     private val release = UpdateRelease(
         tag = "v1.6.0-qa.3",
         title = "QA 1.6.0-qa.3",
@@ -47,6 +51,7 @@ class AppUpdateViewModelTest {
     @Before fun setup() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         every { repository.state } returns state
+        every { repository.history } returns historyState
         every { preferences.autoCheck } returns flowOf(false)
         every { repository.startDownload(any()) } just runs
     }
@@ -78,6 +83,16 @@ class AppUpdateViewModelTest {
         model.downloadOrInstall()
         assertEquals(AppUpdateEvent.Install(apk), model.events.first())
         verify(exactly = 0) { repository.startDownload(any()) }
+    }
+
+    @Test
+    fun loadsHistoryOnDemand() = runTest(UnconfinedTestDispatcher()) {
+        coEvery { repository.loadHistory(any()) } just runs
+        val model = AppUpdateViewModel(repository, preferences, mockk(relaxed = true))
+
+        model.loadHistory()
+
+        coVerify(exactly = 1) { repository.loadHistory(force = true) }
     }
 
     @Test

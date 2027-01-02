@@ -37,6 +37,22 @@ data class UpdateRelease(
     val publishedAt: String
 )
 
+/** 更新历史里的一版：只要求 feed 里有 tag，不要求带 APK 附件（旧版本/无附件条目同样展示）。 */
+@Serializable
+data class ReleaseHistoryEntry(
+    val tag: String,
+    val title: String,
+    val notes: String,
+    val publishedAt: String
+)
+
+data class ReleaseHistoryState(
+    val loading: Boolean = false,
+    /** null 表示还没有任何可用数据（加载中或失败）；空列表表示确实没有记录。 */
+    val entries: List<ReleaseHistoryEntry>? = null,
+    val error: String? = null
+)
+
 data class AppUpdateState(
     val checking: Boolean = false,
     val available: UpdateRelease? = null,
@@ -56,8 +72,14 @@ class AppUpdateRepository @Inject constructor(
     private val mutableState = MutableStateFlow(AppUpdateState())
     val state = mutableState.asStateFlow()
 
+    private val mutableHistory = MutableStateFlow(ReleaseHistoryState())
+    val history = mutableHistory.asStateFlow()
+
     /** 本进程内是否已成功检查过一次：每次冷启动自动检查一次，同一进程内不重复请求。 */
     private var checkedInProcess = false
+
+    /** 本进程内是否已成功加载过历史：进入更新历史页时 force 刷新，不必重复请求。 */
+    private var historyLoadedInProcess = false
 
     /** 下载跑在应用级作用域里：不随设置页退栈或某个 ViewModel 清除而取消，切后台时由前台服务保活。 */
     private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -67,6 +89,8 @@ class AppUpdateRepository @Inject constructor(
         mutableState.value = mutableState.value.copy(checking = true, error = null, upToDate = false)
         try {
             val releases = withContext(Dispatchers.IO) { fetchReleases() }
+            // 检查更新与更新历史读同一个 feed：成功一次就顺手刷新历史与缓存，历史页无需再请求。
+            publishHistory(releases.toHistoryEntries())
             val latest = releases
                 .filterNot { it.draft }
                 .mapNotNull { it.toUpdateRelease() }
@@ -89,6 +113,48 @@ class AppUpdateRepository @Inject constructor(
             )
         }
     }
+
+    /**
+     * 加载更新历史（feed 里全部非 draft 版本，按版本号倒序）。
+     * 成功时写本地缓存；请求失败时回退到上次缓存，只有既无缓存又请求失败才把 error 留给界面。
+     */
+    suspend fun loadHistory(force: Boolean = false) = mutex.withLock {
+        if (!force && historyLoadedInProcess) return@withLock
+        mutableHistory.value = mutableHistory.value.copy(loading = true, error = null)
+        try {
+            val releases = withContext(Dispatchers.IO) { fetchReleases() }
+            publishHistory(releases.toHistoryEntries())
+        } catch (error: Throwable) {
+            val cached = withContext(Dispatchers.IO) { readHistoryCache() }
+            mutableHistory.value = ReleaseHistoryState(
+                loading = false,
+                entries = cached ?: mutableHistory.value.entries,
+                error = error.message ?: "加载更新历史失败"
+            )
+        }
+    }
+
+    private suspend fun publishHistory(entries: List<ReleaseHistoryEntry>) {
+        withContext(Dispatchers.IO) { saveHistoryCache(entries) }
+        mutableHistory.value = ReleaseHistoryState(loading = false, entries = entries, error = null)
+        historyLoadedInProcess = true
+    }
+
+    private fun historyCacheFile(): File = File(File(context.filesDir, UPDATE_HISTORY_DIRECTORY), UPDATE_HISTORY_FILE)
+
+    private fun saveHistoryCache(entries: List<ReleaseHistoryEntry>) {
+        runCatching {
+            val file = historyCacheFile()
+            file.parentFile?.mkdirs()
+            file.writeText(UPDATE_JSON.encodeToString(ListSerializer(ReleaseHistoryEntry.serializer()), entries))
+        }
+    }
+
+    private fun readHistoryCache(): List<ReleaseHistoryEntry>? = runCatching {
+        val file = historyCacheFile()
+        if (!file.isFile) return null
+        UPDATE_JSON.decodeFromString(ListSerializer(ReleaseHistoryEntry.serializer()), file.readText())
+    }.getOrNull()
 
     /**
      * 应用级下载入口：状态先同步置为下载中，工作提交到应用级作用域。
@@ -163,7 +229,7 @@ class AppUpdateRepository @Inject constructor(
             .build()
         httpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) error("GitHub 返回 ${response.code}")
-            return JSON.decodeFromString(
+            return UPDATE_JSON.decodeFromString(
                 ListSerializer(GitHubRelease.serializer()),
                 response.body.string()
             )
@@ -245,7 +311,7 @@ class AppUpdateRepository @Inject constructor(
     }
 
     @Serializable
-    private data class GitHubRelease(
+    internal data class GitHubRelease(
         @SerialName("tag_name") val tagName: String = "",
         val name: String? = null,
         val body: String? = null,
@@ -269,10 +335,21 @@ class AppUpdateRepository @Inject constructor(
                 publishedAt = publishedAt.orEmpty()
             )
         }
+
+        /** 历史条目不要求带 APK 附件：只要不是草稿且有 tag 就展示。 */
+        fun toHistoryEntry(): ReleaseHistoryEntry? {
+            if (tagName.isBlank()) return null
+            return ReleaseHistoryEntry(
+                tag = tagName,
+                title = name?.takeIf(String::isNotBlank) ?: tagName,
+                notes = body.orEmpty(),
+                publishedAt = publishedAt.orEmpty()
+            )
+        }
     }
 
     @Serializable
-    private data class GitHubAsset(
+    internal data class GitHubAsset(
         val name: String = "",
         @SerialName("browser_download_url") val url: String = "",
         val size: Long = 0
@@ -280,9 +357,25 @@ class AppUpdateRepository @Inject constructor(
 
     private companion object {
         const val DOWNLOAD_BUFFER_BYTES = 512 * 1024
-        val JSON = Json { ignoreUnknownKeys = true }
+        const val UPDATE_HISTORY_DIRECTORY = "update"
+        const val UPDATE_HISTORY_FILE = "release-history.json"
     }
 }
+
+private val UPDATE_JSON = Json { ignoreUnknownKeys = true }
+
+private fun List<AppUpdateRepository.GitHubRelease>.toHistoryEntries(): List<ReleaseHistoryEntry> =
+    filterNot { it.draft }
+        .mapNotNull { it.toHistoryEntry() }
+        .sortedWith { a, b -> compareVersionNames(b.tag, a.tag) }
+
+/** 把更新源（GitHub releases API / Gitee releases.json 结构）解析成更新历史：忽略草稿，按版本号倒序。 */
+internal fun parseReleaseHistory(json: String): List<ReleaseHistoryEntry> =
+    UPDATE_JSON.decodeFromString(
+        ListSerializer(AppUpdateRepository.GitHubRelease.serializer()),
+        json
+    )
+        .toHistoryEntries()
 
 /**
  * 下载进度回报节流：进度每前进 1% 且距上次至少 250ms，或距上次已满 1s 才回报一次。

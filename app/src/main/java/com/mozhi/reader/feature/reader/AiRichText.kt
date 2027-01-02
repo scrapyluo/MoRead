@@ -23,6 +23,7 @@ import com.mikepenz.markdown.m3.elements.MarkdownCheckBox
 import com.mikepenz.markdown.m3.markdownColor
 import com.mikepenz.markdown.m3.markdownTypography
 import com.mikepenz.markdown.model.MarkdownDimens
+import com.mikepenz.markdown.model.MarkdownTypography
 import com.mikepenz.markdown.model.markdownDimens
 import com.mikepenz.markdown.model.parseMarkdown
 import org.jsoup.Jsoup
@@ -150,8 +151,10 @@ internal fun rememberAiMarkdownComponents(): MarkdownComponents = remember {
 }
 
 /**
- * 默认 M3 配色与排版下的 Markdown（读书笔记弹窗等非伴读气泡的内容）：与 [AiRichText]
+ * 默认 M3 配色与排版下的 Markdown（读书笔记弹窗、更新历史等非伴读气泡的内容）：与 [AiRichText]
  * 共用同一套表格配置，表格里的长单元格同样换行显示，不再被省略号截断。
+ * 字号比库默认更紧凑：正文 bodyMedium，标题只比正文大一号（bodyLarge）并加粗，避免二级页里
+ * 的 `##` 标题占掉大半屏。
  */
 @Composable
 internal fun AiMarkdown(
@@ -161,8 +164,35 @@ internal fun AiMarkdown(
     Markdown(
         content = content,
         modifier = modifier,
+        typography = aiMarkdownTypography(),
         dimens = aiMarkdownDimens(),
         components = rememberAiMarkdownComponents()
+    )
+}
+
+@Composable
+private fun aiMarkdownTypography(): MarkdownTypography {
+    val body = MaterialTheme.typography.bodyMedium
+    val heading = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold)
+    return markdownTypography(
+        h1 = heading,
+        h2 = heading,
+        h3 = heading,
+        h4 = heading,
+        h5 = heading,
+        h6 = heading,
+        text = body,
+        paragraph = body,
+        ordered = body,
+        bullet = body,
+        list = body,
+        quote = body,
+        textLink = TextLinkStyles(
+            style = body.copy(
+                color = MaterialTheme.colorScheme.primary,
+                textDecoration = TextDecoration.Underline
+            ).toSpanStyle()
+        )
     )
 }
 
